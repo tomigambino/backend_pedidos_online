@@ -1,0 +1,247 @@
+import { INestApplication } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import * as request from 'supertest';
+import {
+  closeE2eApp,
+  cookieFor,
+  createE2eApp,
+  resetThrottle,
+  seedCategory,
+  seedProduct,
+  seedTenant,
+  seedUser,
+  signToken,
+  truncateAll,
+} from './e2e-app';
+
+const SLUG = 'tenant-checkout';
+const PRODUCT_PRICE = 1000;
+const DELIVERY_FEE = 500;
+
+let app: INestApplication;
+let tenantId: string;
+let userId: string;
+let categoryId: string;
+let productId: string;
+let token: string;
+
+function auth(t: string) {
+  return { Cookie: cookieFor(t) };
+}
+
+type TenantOverrides = {
+  isOpen?: boolean;
+  deliveryCostEnabled?: boolean;
+  deliveryCost?: number | null;
+};
+
+async function seedBase(overrides: TenantOverrides = {}): Promise<void> {
+  tenantId = await seedTenant(app, SLUG, 'Tenant Checkout', overrides);
+  userId = await seedUser(app, tenantId, 'owner@checkout.test');
+  categoryId = await seedCategory(app, tenantId, 'Cat');
+  productId = await seedProduct(
+    app,
+    tenantId,
+    categoryId,
+    'Producto',
+    PRODUCT_PRICE,
+  );
+  token = signToken(app, userId, tenantId);
+}
+
+async function resetDb(overrides: TenantOverrides = {}): Promise<void> {
+  await truncateAll(app);
+  resetThrottle(app);
+  await seedBase(overrides);
+}
+
+function buildOrder(
+  overrides: {
+    deliveryType?: string;
+    paymentMethod?: string;
+    address?: string;
+  } = {},
+) {
+  const payload: Record<string, unknown> = {
+    items: [{ productId, quantity: 1 }],
+    customer: { name: 'Cliente', phone: '1133334444' },
+    paymentMethod: overrides.paymentMethod ?? 'EFECTIVO',
+    deliveryType: overrides.deliveryType ?? 'RETIRO_LOCAL',
+  };
+  if (overrides.address !== undefined) {
+    payload.address = overrides.address;
+  }
+  return payload;
+}
+
+beforeAll(async () => {
+  app = await createE2eApp();
+});
+
+afterAll(async () => {
+  await truncateAll(app);
+  await closeE2eApp(app);
+});
+
+describe('CU-01 · local cerrado rechaza pedidos', () => {
+  beforeEach(async () => {
+    await resetDb({ isOpen: false });
+  });
+
+  it('rechaza RETIRO_LOCAL con 400', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(buildOrder())
+      .expect(400);
+
+    expect(res.body.message).toMatch(/cerrado y no recibe pedidos/);
+  });
+
+  it('rechaza ENVIO_DOMICILIO con 400', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(
+        buildOrder({
+          deliveryType: 'ENVIO_DOMICILIO',
+          address: 'Calle Falsa 123',
+        }),
+      )
+      .expect(400);
+
+    expect(res.body.message).toMatch(/cerrado y no recibe pedidos/);
+  });
+
+  it('no persiste ningún pedido', async () => {
+    await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(buildOrder())
+      .expect(400);
+
+    const rows = await app
+      .get(DataSource)
+      .query('SELECT COUNT(*)::int AS c FROM orders');
+    expect(rows[0].c).toBe(0);
+  });
+});
+
+describe('CU-01 · local abierto acepta pedidos', () => {
+  beforeEach(async () => {
+    await resetDb({ isOpen: true });
+  });
+
+  it('crea RETIRO_LOCAL con 201', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(buildOrder())
+      .expect(201);
+
+    expect(res.body.status).toBe('PENDIENTE');
+    expect(res.body.delivery).toBeNull();
+  });
+});
+
+describe('CU-01 · total incluye envío fijo', () => {
+  beforeEach(async () => {
+    await resetDb({ isOpen: true, deliveryCostEnabled: true, deliveryCost: DELIVERY_FEE });
+  });
+
+  it('RETIRO_LOCAL no suma envío', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(buildOrder())
+      .expect(201);
+
+    expect(res.body.total).toBe(PRODUCT_PRICE);
+    expect(res.body.delivery).toBeNull();
+  });
+
+  it('ENVIO_DOMICILIO suma el envío al total', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(
+        buildOrder({
+          deliveryType: 'ENVIO_DOMICILIO',
+          address: 'Calle Falsa 123',
+        }),
+      )
+      .expect(201);
+
+    expect(res.body.total).toBe(PRODUCT_PRICE + DELIVERY_FEE);
+    expect(res.body.delivery.deliveryFee).toBe(DELIVERY_FEE);
+  });
+});
+
+describe('CU-01 · envío sin costo configurado', () => {
+  beforeEach(async () => {
+    await resetDb({ isOpen: true, deliveryCostEnabled: false, deliveryCost: null });
+  });
+
+  it('ENVIO_DOMICILIO no suma envío y queda fee null', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(
+        buildOrder({
+          deliveryType: 'ENVIO_DOMICILIO',
+          address: 'Calle Falsa 123',
+        }),
+      )
+      .expect(201);
+
+    expect(res.body.total).toBe(PRODUCT_PRICE);
+    expect(res.body.delivery.deliveryFee).toBeNull();
+  });
+});
+
+describe('CU-01 · guard isOpen gana ante envío', () => {
+  beforeEach(async () => {
+    await resetDb({ isOpen: false, deliveryCostEnabled: true, deliveryCost: DELIVERY_FEE });
+  });
+
+  it('rechaza ENVIO_DOMICILIO aunque haya costo de envío', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(
+        buildOrder({
+          deliveryType: 'ENVIO_DOMICILIO',
+          address: 'Calle Falsa 123',
+        }),
+      )
+      .expect(400);
+
+    expect(res.body.message).toMatch(/cerrado y no recibe pedidos/);
+  });
+});
+
+describe('CU-01 · tarjeta débito no aplica a envío', () => {
+  beforeEach(async () => {
+    await resetDb({ isOpen: true });
+  });
+
+  it('rechaza ENVIO_DOMICILIO con TARJETA_DEBITO', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(
+        buildOrder({
+          deliveryType: 'ENVIO_DOMICILIO',
+          paymentMethod: 'TARJETA_DEBITO',
+          address: 'Calle Falsa 123',
+        }),
+      )
+      .expect(400);
+
+    expect(res.body.message).toMatch(/tarjeta de débito/i);
+  });
+
+  it('acepta ENVIO_DOMICILIO con EFECTIVO', async () => {
+    await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(
+        buildOrder({
+          deliveryType: 'ENVIO_DOMICILIO',
+          paymentMethod: 'EFECTIVO',
+          address: 'Calle Falsa 123',
+        }),
+      )
+      .expect(201);
+  });
+});

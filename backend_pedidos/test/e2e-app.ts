@@ -102,14 +102,30 @@ export async function seedTenant(
   name: string,
   overrides?: {
     minimumDeliveryTime?: number;
+    isOpen?: boolean;
+    deliveryCostEnabled?: boolean;
+    deliveryCost?: number | null;
   },
 ): Promise<string> {
   const id = randomUUID();
   const minimumDeliveryTime = overrides?.minimumDeliveryTime ?? 0;
+  const isOpen = overrides?.isOpen ?? true;
+  const deliveryCostEnabled = overrides?.deliveryCostEnabled ?? false;
+  const deliveryCost = overrides?.deliveryCost ?? null;
   await app.get(DataSource).query(
-    `INSERT INTO tenants (id, slug, name, is_open, minimum_delivery_time)
-     VALUES ($1, $2, $3, true, $4)`,
-    [id, slug, name, minimumDeliveryTime],
+    `INSERT INTO tenants
+       (id, slug, name, is_open, minimum_delivery_time,
+        delivery_cost_enabled, delivery_cost)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      id,
+      slug,
+      name,
+      isOpen,
+      minimumDeliveryTime,
+      deliveryCostEnabled,
+      deliveryCost,
+    ],
   );
   return id;
 }

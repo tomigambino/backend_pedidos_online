@@ -63,6 +63,12 @@ export class OrdersService {
     const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
     if (!tenant) throw new NotFoundException('Tenant no encontrado');
 
+    if (!tenant.isOpen) {
+      throw new BadRequestException(
+        'El local está cerrado y no recibe pedidos',
+      );
+    }
+
     if (
       dto.deliveryType === DeliveryType.ENVIO_DOMICILIO &&
       dto.paymentMethod === PaymentMethod.TARJETA_DEBITO
@@ -140,10 +146,12 @@ export class OrdersService {
           : null;
       }
 
-      const total = items.reduce(
+      const subtotal = items.reduce(
         (sum, item) => sum + Number(item.price) * item.quantity,
         0,
       );
+      const fee = delivery?.deliveryFee ?? 0;
+      const total = subtotal + fee;
 
       const order = new Order();
       order.tenantId = tenantId;
