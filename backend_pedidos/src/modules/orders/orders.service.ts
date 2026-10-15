@@ -79,13 +79,14 @@ export class OrdersService {
     }
 
     if (dto.desiredDeliveryTime) {
+      const now = new Date();
       const desired = new Date(dto.desiredDeliveryTime);
       if (Number.isNaN(desired.getTime())) {
         throw new BadRequestException('desiredDeliveryTime inválido');
       }
 
       const minThreshold = new Date(
-        Date.now() + tenant.minimumDeliveryTime * 60_000,
+        now.getTime() + tenant.minimumDeliveryTime * 60_000,
       );
       if (desired < minThreshold) {
         throw new BadRequestException(
@@ -93,22 +94,19 @@ export class OrdersService {
         );
       }
 
-      const resolved = await this.tenantsService.resolveScheduleForDate(
+      const target = await this.tenantsService.resolveTargetShift(
         tenantId,
-        desired,
+        now,
+        tenant.minimumDeliveryTime,
       );
 
-      if (!resolved) {
+      if (!target) {
         throw new BadRequestException('El local está cerrado ese día');
       }
 
-      const desiredHM = this.formatHourMinuteInAR(desired);
-      if (
-        desiredHM < resolved.openingTime ||
-        desiredHM > resolved.maxOrderTime
-      ) {
+      if (desired < target.startDate || desired > target.maxOrderDate) {
         throw new BadRequestException(
-          `El horario deseado debe estar entre ${resolved.openingTime} y ${resolved.maxOrderTime}`,
+          `El horario deseado debe estar entre ${target.openingTime} y ${target.maxOrderTime}`,
         );
       }
     }
@@ -474,18 +472,6 @@ export class OrdersService {
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,
     };
-  }
-
-  private formatHourMinuteInAR(date: Date): string {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Argentina/Buenos_Aires',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).formatToParts(date);
-    const hour = parts.find((p) => p.type === 'hour')?.value ?? '00';
-    const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
-    return `${hour}:${minute}`;
   }
 
   private formatDesiredDeliveryTime(date: Date): string {
