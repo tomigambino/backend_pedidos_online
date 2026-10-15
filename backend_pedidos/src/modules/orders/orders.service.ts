@@ -4,7 +4,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository, Between, Not } from 'typeorm';
+import {
+  DataSource,
+  Repository,
+  And,
+  MoreThanOrEqual,
+  LessThan,
+  Not,
+} from 'typeorm';
 import { v4 as uuid } from 'uuid';
 import { Order } from './entities/order.entity';
 import { Delivery } from './entities/delivery.entity';
@@ -390,29 +397,33 @@ export class OrdersService {
   }
 
   async getStats(tenantId: string): Promise<StatsResponseDto> {
-    const todayStr = new Date().toLocaleDateString('en-CA', {
-      timeZone: 'America/Argentina/Buenos_Aires',
-    });
-    const todayStart = new Date(`${todayStr}T00:00:00${AR_OFFSET}`);
-    const todayEnd = new Date(`${todayStr}T23:59:59.999${AR_OFFSET}`);
+    // La jornada es el día operativo completo: [inicio, fin) usando el cierre
+    // real de los turnos (con arrastre de medianoche), no la medianoche fija.
+    const { startDate, endDate } =
+      await this.tenantsService.getCurrentJornadaWindow(tenantId);
+    const inJornada = And(MoreThanOrEqual(startDate), LessThan(endDate));
 
-    const [ordersToday, pendingOrders, todayOrders] = await Promise.all([
+    const [ordersToday, pendingOrders, jornadaOrders] = await Promise.all([
       this.orderRepo.count({
-        where: { tenantId, createdAt: Between(todayStart, todayEnd) },
+        where: { tenantId, createdAt: inJornada },
       }),
       this.orderRepo.count({
-        where: { tenantId, status: OrderStatus.PENDIENTE },
+        where: {
+          tenantId,
+          status: OrderStatus.PENDIENTE,
+          createdAt: inJornada,
+        },
       }),
       this.orderRepo.find({
         where: {
           tenantId,
-          createdAt: Between(todayStart, todayEnd),
+          createdAt: inJornada,
           status: Not(OrderStatus.CANCELADO),
         },
       }),
     ]);
 
-    const revenueToday = todayOrders.reduce(
+    const revenueToday = jornadaOrders.reduce(
       (sum, o) => sum + Number(o.total),
       0,
     );
