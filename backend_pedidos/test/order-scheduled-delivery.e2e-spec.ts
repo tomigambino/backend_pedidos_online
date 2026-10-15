@@ -5,7 +5,9 @@ import {
   closeE2eApp,
   cookieFor,
   createE2eApp,
+  freezeTime,
   resetThrottle,
+  restoreTime,
   seedCategory,
   seedException,
   seedProduct,
@@ -17,7 +19,13 @@ import {
 } from './e2e-app';
 
 const SLUG = 'tenant-scheduled';
-const AR_TZ = 'America/Argentina/Buenos_Aires';
+
+// Fechas fijas en TZ AR. "Ahora" se congela con freezeTime para que el turno
+// objetivo sea determinista (antes se usaban fechas futuras arbitrarias).
+const MONDAY = '2026-10-19'; // tiene schedule en los describe que usan lunes
+const SUNDAY = '2026-10-18'; // sin schedule
+const OPEN_DATE = '2026-11-16'; // excepción abierta puntual
+const CLOSED_DATE = '2026-11-17'; // excepción cerrada puntual
 
 let app: INestApplication;
 let tenantId: string;
@@ -45,51 +53,10 @@ function buildOrder(
   return payload;
 }
 
-function getDateInAR(date: Date): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: AR_TZ,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date);
-}
-
-function getDayOfWeekInAR(date: Date): number {
-  const weekday = new Intl.DateTimeFormat('en-US', {
-    timeZone: AR_TZ,
-    weekday: 'short',
-  }).format(date);
-  const map: Record<string, number> = {
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-    Sun: 7,
-  };
-  return map[weekday] ?? 1;
-}
-
-function nextDateWithDayOfWeek(
-  desiredDayOfWeek: number,
-  hourAR: number,
-  minuteAR: number,
-  minDaysAhead: number,
-): Date {
-  const candidate = new Date(Date.now() + minDaysAhead * 24 * 60 * 60 * 1000);
-  for (let i = 0; i < 14; i++) {
-    const check = new Date(
-      Date.now() + (minDaysAhead + i) * 24 * 60 * 60 * 1000,
-    );
-    if (getDayOfWeekInAR(check) === desiredDayOfWeek) {
-      const dateStr = getDateInAR(check);
-      return new Date(
-        `${dateStr}T${String(hourAR).padStart(2, '0')}:${String(minuteAR).padStart(2, '0')}:00-03:00`,
-      );
-    }
-  }
-  throw new Error('No day found');
+function arIso(dateKey: string, hour: number, minute = 0): string {
+  const hh = String(hour).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
+  return `${dateKey}T${hh}:${mm}:00-03:00`;
 }
 
 function normalizeHHmm(value: string): string {
@@ -114,6 +81,10 @@ beforeEach(async () => {
   await truncateAll(app);
   resetThrottle(app);
   await seedBase();
+});
+
+afterEach(() => {
+  restoreTime();
 });
 
 afterAll(async () => {
@@ -174,32 +145,23 @@ describe('Horario de entrega deseado (con regular_schedules)', () => {
   });
 
   it('crea pedido con desiredDeliveryTime válido dentro del horario', async () => {
-    // Buscar próximo día con schedule (lunes-sábado)
-    const now = new Date();
-    let target = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    while (getDayOfWeekInAR(target) === 7 || getDayOfWeekInAR(target) === 0) {
-      target = new Date(target.getTime() + 24 * 60 * 60 * 1000);
-    }
-    target.setHours(14, 0, 0, 0);
-    // Asegurar que es > now + minDeliveryTime
-    if (target.getTime() < Date.now() + 31 * 60 * 1000) {
-      target.setDate(target.getDate() + 1);
-    }
+    const desired = arIso(MONDAY, 14);
+    freezeTime(arIso(MONDAY, 10));
 
     const res = await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: desired }))
       .expect(201);
 
-    expect(res.body.desiredDeliveryTime).toBe(target.toISOString());
+    expect(res.body.desiredDeliveryTime).toBe(new Date(desired).toISOString());
   });
 
   it('rechaza desiredDeliveryTime después de maxOrderTime (21:30)', async () => {
-    const target = nextDateWithDayOfWeek(1, 22, 0, 1);
+    freezeTime(arIso(MONDAY, 10));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 22) }))
       .expect(400)
       .expect((res) => {
         expect(res.body.message).toMatch(/entre 09:00 y 21:30/);
@@ -207,11 +169,13 @@ describe('Horario de entrega deseado (con regular_schedules)', () => {
   });
 
   it('rechaza desiredDeliveryTime antes de openingTime', async () => {
-    const target = nextDateWithDayOfWeek(1, 7, 0, 1);
+    // "ahora" a las 06:00: el desired de las 07:00 pasa el mínimo de 30 min
+    // pero cae antes de la apertura (09:00) del turno objetivo.
+    freezeTime(arIso(MONDAY, 6));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 7) }))
       .expect(400)
       .expect((res) => {
         expect(res.body.message).toMatch(/entre 09:00 y 21:30/);
@@ -219,11 +183,13 @@ describe('Horario de entrega deseado (con regular_schedules)', () => {
   });
 
   it('rechaza desiredDeliveryTime en domingo (sin schedule)', async () => {
-    const target = nextDateWithDayOfWeek(7, 14, 0, 1);
+    // El domingo no tiene schedule y el sábado (09:00-22:00) no arrastra medianoche,
+    // así que no hay turno objetivo: "cerrado ese día".
+    freezeTime(arIso(SUNDAY, 10));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(SUNDAY, 14) }))
       .expect(400)
       .expect((res) => {
         expect(res.body.message).toMatch(/cerrado ese día/);
@@ -243,20 +209,20 @@ describe('Horario de entrega deseado (default maxOrderTime = closingTime - minDe
   });
 
   it('acepta desiredDeliveryTime a las 21:30 (default calculado)', async () => {
-    const target = nextDateWithDayOfWeek(1, 21, 30, 1);
+    freezeTime(arIso(MONDAY, 10));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 21, 30) }))
       .expect(201);
   });
 
   it('rechaza desiredDeliveryTime a las 21:45 (después del default)', async () => {
-    const target = nextDateWithDayOfWeek(1, 21, 45, 1);
+    freezeTime(arIso(MONDAY, 10));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 21, 45) }))
       .expect(400);
   });
 });
@@ -273,29 +239,33 @@ describe('Horario de entrega deseado (dos schedules por día)', () => {
   });
 
   it('acepta desiredDeliveryTime en el primer turno', async () => {
-    const target = nextDateWithDayOfWeek(1, 13, 0, 1);
+    // "ahora" dentro del 1er turno (12:00-15:00): ese es el turno objetivo.
+    freezeTime(arIso(MONDAY, 12, 15));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 13) }))
       .expect(201);
   });
 
   it('acepta desiredDeliveryTime en el segundo turno', async () => {
-    const target = nextDateWithDayOfWeek(1, 21, 0, 1);
+    // "ahora" entre turnos: el objetivo es el que viene (20:00-23:30).
+    freezeTime(arIso(MONDAY, 16));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 21) }))
       .expect(201);
   });
 
   it('rechaza desiredDeliveryTime en el gap entre turnos (16:00)', async () => {
-    const target = nextDateWithDayOfWeek(1, 16, 0, 1);
+    // "ahora" en el gap: el objetivo es 20:00-23:30 y el desired (16:00) cae
+    // antes de la apertura de ese turno.
+    freezeTime(arIso(MONDAY, 15, 15));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 16) }))
       .expect(400);
   });
 });
@@ -311,16 +281,12 @@ describe('Horario de entrega deseado (availability_exceptions)', () => {
   });
 
   it('rechaza desiredDeliveryTime en excepción cerrada', async () => {
-    const closedDate = getDateInAR(
-      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    );
-    await seedException(app, tenantId, closedDate, false);
-
-    const target = new Date(`${closedDate}T14:00:00-03:00`);
+    await seedException(app, tenantId, CLOSED_DATE, false);
+    freezeTime(arIso(CLOSED_DATE, 10));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(CLOSED_DATE, 14) }))
       .expect(400)
       .expect((res) => {
         expect(res.body.message).toMatch(/cerrado ese día/);
@@ -328,48 +294,41 @@ describe('Horario de entrega deseado (availability_exceptions)', () => {
   });
 
   it('acepta desiredDeliveryTime dentro de ventana de excepción abierta', async () => {
-    const openDate = getDateInAR(
-      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    );
     await seedException(
       app,
       tenantId,
-      openDate,
+      OPEN_DATE,
       true,
       '10:00',
       '15:00',
       '14:30:00',
     );
-
-    const target = new Date(`${openDate}T13:00:00-03:00`);
+    const desired = arIso(OPEN_DATE, 13);
+    freezeTime(arIso(OPEN_DATE, 10));
 
     const res = await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: desired }))
       .expect(201);
 
-    expect(res.body.desiredDeliveryTime).toBe(target.toISOString());
+    expect(res.body.desiredDeliveryTime).toBe(new Date(desired).toISOString());
   });
 
   it('rechaza desiredDeliveryTime fuera de ventana de excepción abierta', async () => {
-    const openDate = getDateInAR(
-      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    );
     await seedException(
       app,
       tenantId,
-      openDate,
+      OPEN_DATE,
       true,
       '10:00',
       '15:00',
       '14:30:00',
     );
-
-    const target = new Date(`${openDate}T16:00:00-03:00`);
+    freezeTime(arIso(OPEN_DATE, 10));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(OPEN_DATE, 16) }))
       .expect(400)
       .expect((res) => {
         expect(res.body.message).toMatch(/entre 10:00 y 14:30/);
@@ -388,13 +347,13 @@ describe('Horario de entrega deseado (delivery types y tracking)', () => {
   });
 
   it('crea pedido con RETIRO_LOCAL y desiredDeliveryTime válido', async () => {
-    const target = nextDateWithDayOfWeek(1, 14, 0, 1);
+    freezeTime(arIso(MONDAY, 10));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
       .send(
         buildOrder({
-          desiredDeliveryTime: target.toISOString(),
+          desiredDeliveryTime: arIso(MONDAY, 14),
           deliveryType: 'RETIRO_LOCAL',
         }),
       )
@@ -402,13 +361,13 @@ describe('Horario de entrega deseado (delivery types y tracking)', () => {
   });
 
   it('crea pedido con ENVIO_DOMICILIO y desiredDeliveryTime válido', async () => {
-    const target = nextDateWithDayOfWeek(1, 14, 0, 1);
+    freezeTime(arIso(MONDAY, 10));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
       .send({
         ...buildOrder({
-          desiredDeliveryTime: target.toISOString(),
+          desiredDeliveryTime: arIso(MONDAY, 14),
           deliveryType: 'ENVIO_DOMICILIO',
         }),
         address: 'Calle Falsa 123',
@@ -417,12 +376,13 @@ describe('Horario de entrega deseado (delivery types y tracking)', () => {
   });
 
   it('GET track devuelve desiredDeliveryTime', async () => {
-    const target = nextDateWithDayOfWeek(1, 14, 0, 1);
-    const iso = target.toISOString();
+    const desired = arIso(MONDAY, 14);
+    const iso = new Date(desired).toISOString();
+    freezeTime(arIso(MONDAY, 10));
 
     const created = await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: iso }))
+      .send(buildOrder({ desiredDeliveryTime: desired }))
       .expect(201);
 
     const res = await request(app.getHttpServer())
@@ -433,11 +393,11 @@ describe('Horario de entrega deseado (delivery types y tracking)', () => {
   });
 
   it('whatsapp-link incluye línea programada para RETIRO_LOCAL', async () => {
-    const target = nextDateWithDayOfWeek(1, 14, 0, 1);
+    freezeTime(arIso(MONDAY, 10));
 
     const created = await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: target.toISOString() }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 14) }))
       .expect(201);
 
     const res = await request(app.getHttpServer())
@@ -449,13 +409,13 @@ describe('Horario de entrega deseado (delivery types y tracking)', () => {
   });
 
   it('whatsapp-link incluye "entrega" para ENVIO_DOMICILIO', async () => {
-    const target = nextDateWithDayOfWeek(1, 14, 0, 1);
+    freezeTime(arIso(MONDAY, 10));
 
     const created = await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
       .send({
         ...buildOrder({
-          desiredDeliveryTime: target.toISOString(),
+          desiredDeliveryTime: arIso(MONDAY, 14),
           deliveryType: 'ENVIO_DOMICILIO',
         }),
         address: 'Calle Falsa 123',
