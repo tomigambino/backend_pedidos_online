@@ -248,6 +248,8 @@ closing_time   TIME
 
 Cada fila representa un bloque horario de atención para un día de la semana. Si un día no tiene filas, el local no abre ese día. Si tiene más de una fila para el mismo día, significa que el local trabaja en horario cortado (ej: 12:00–15:00 y 20:00–23:00).
 
+> **Cruce de medianoche:** si `closing_time < opening_time`, el turno cierra al **día siguiente** (ej. viernes `20:00`–`02:00`). El local puede pedirse para esa madrugada siempre que caiga dentro del turno que abrió el día anterior. `closing_time == opening_time` se rechaza. No se permiten turnos que se solapen ni que se toquen (la validación corre sobre la semana circular: viernes `20:00`–`02:00` y sábado `00:00`–`03:00` se rechazan). El campo `closesNextDay` se devuelve como dato derivado, no se persiste.
+
 **AvailabilityException**
 
 Maneja cierres o aperturas puntuales que no responden al horario regular (feriados, fechas especiales).
@@ -281,13 +283,19 @@ reason:         'Apertura especial por fecha especial'
 
 #### ⚠️ Estado abierto/cerrado: toggle manual (`Tenant.is_open`)
 
-**El sistema NO calcula automáticamente si el local está abierto.** No existe ninguna lógica de negocio que compare la fecha/hora actual contra `RegularSchedule` o `AvailabilityException`.
+**Para el toggle `is_open` el sistema NO calcula automáticamente si el local está abierto.** Ninguna lógica deriva `is_open` del horario semanal ni de las excepciones. Sin embargo, los **turnos efectivos** sí se usan desde la Propuesta A para dos cosas: validar `desiredDeliveryTime` en `POST /:tenant/orders` y calcular la **jornada** de `GET /:tenant/orders/admin/stats`.
 
 El campo `tenants.is_open` (default `true`) es un **toggle manual** que el dueño activa o desactiva desde el panel. Cuando está en `false`, el sitio sigue online y el menú se puede ver, pero el carrito queda deshabilitado y no se pueden crear pedidos.
 
-Los horarios y las excepciones **se guardan y se devuelven** en `GET /:tenant/availability`, pero hoy son **informativos**: ninguna lectura de esa información altera `is_open` ni bloquea el checkout.
+> **Pendiente (ver `PENDING.md`):** el badge automático de "abierto ahora" a partir de horarios/excepciones (para habilitar/deshabilitar el carrito sin intervención manual) sigue sin implementarse.
 
-> **Pendiente (ver `PENDING.md`):** el cálculo automático de "abierto ahora" a partir del horario semanal y las excepciones no está implementado.
+#### Turnos efectivos, turno objetivo y jornada
+
+- **Turno efectivo:** cada turno pertenece al día en que empieza. Para cada fecha, una `AvailabilityException` reemplaza a los `RegularSchedule` de ese día (si es `is_open = false`, no hay turnos ese día). Una excepción de cerrado solo afecta a los turnos que *empiezan* ese día: no corta un turno que arrastra desde el día anterior.
+- **Turno objetivo (`desiredDeliveryTime`):** el backend toma "ahora" en TZ AR y arma los turnos efectivos de ayer y de hoy, ordenados por inicio. El objetivo es el primero cuyo `maxOrderTime` todavía no pasó (si estamos dentro de un turno, ese; si estamos entre turnos, el que viene). El `desiredDeliveryTime` debe caer dentro de ese turno y ser ≥ `now + tenant.minimumDeliveryTime`. No se puede pedir para un turno posterior aunque exista. Como el objetivo puede cruzar medianoche, el desired puede ser de fecha calendario siguiente (ej. viernes 22:00 → desired sábado 01:00).
+- **Jornada (estadísticas):** la jornada de una fecha `D` es la ventana `[inicio(D), fin(D))`, donde `inicio(D)` es el cierre real del turno de `D-1` que cruza medianoche (o `00:00` de `D` si no arrastra) y `fin(D)` es el cierre real del último turno de `D` que cruza medianoche (o `00:00` de `D+1`). `ordersToday`, `revenueToday` y `pendingOrders` se calculan sobre la jornada actual. Sin turnos configurados, es el día calendario.
+
+Todas las conversiones de fecha/hora usan `Intl.DateTimeFormat` con `timeZone: 'America/Argentina/Buenos_Aires'` (nunca `Date.getHours()`/`getDay()` ni restar 86.400.000 ms).
 
 #### Relación final
 

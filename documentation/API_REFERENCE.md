@@ -416,18 +416,28 @@ Crea un pedido. **No requiere JWT.**
 | `address` | string | solo si `deliveryType: ENVIO_DOMICILIO` | ≤200, debe contener al menos una letra |
 | `notes` | string | no | ≤300 — nota general del pedido |
 | `deliveryNotes` | string | no | ≤300 — solo para `ENVIO_DOMICILIO` |
-| `desiredDeliveryTime` | string (ISO 8601) | no | debe incluir fecha, hora y offset; debe ser ≥ `now + minimumDeliveryTime` y caer dentro de una ventana abierta del local para esa fecha |
+| `desiredDeliveryTime` | string (ISO 8601) | no | debe incluir fecha, hora y offset; debe caer dentro del **turno objetivo** y ser ≥ `now + minimumDeliveryTime` |
 
 **Reglas de negocio:**
 - No se permite pagar con `TARJETA_DEBITO` en envíos a domicilio (error 400).
 - Si `deliveryType = ENVIO_DOMICILIO`, se crea un `Delivery` con `deliveryFee` = `tenant.deliveryCost`
   si `deliveryCostEnabled` está activo; si no, `deliveryFee = null`.
-- `desiredDeliveryTime` es opcional. Si se envía, debe ser un ISO 8601 completo (`YYYY-MM-DDTHH:mm:ss±HH:mm`)
-  posterior a `now + tenant.minimumDeliveryTime`, **dentro de una ventana abierta** del local para esa fecha
-  (considerando `availability_exceptions` para esa fecha o `regular_schedules` para ese día de la semana),
-  y con hora del día ≤ el `maxOrderTime` efectivo (configurado por schedule/excepción o, si está null,
-  calculado como `closingTime - tenant.minimumDeliveryTime`). Múltiples schedules el mismo día
-  (ej: mediodía + noche) se respetan: el desired debe caer en alguna de las ventanas.
+- `desiredDeliveryTime` es opcional. Si se envía, debe ser un ISO 8601 completo (`YYYY-MM-DDTHH:mm:ss±HH:mm`).
+  El backend toma "ahora" en TZ AR, arma los **turnos efectivos** de ayer y de hoy (para cada día, una
+  `availability_exception` reemplaza a los `regular_schedules` de ese día; una excepción de cerrado solo
+  afecta a los turnos que *empiezan* ese día y no corta un turno que arrastra desde ayer) y determina el
+  **turno objetivo**: el primero por inicio cuyo `maxOrderTime` todavía no pasó (si estamos dentro de un
+  turno, ese; si estamos entre turnos, el que viene).
+- El desired debe caer **dentro de ese turno** (`≥ target.startDate` y `≤ target.maxOrderDate`, cierre
+  inclusivo) y ser `≥ now + tenant.minimumDeliveryTime`. No se puede pedir para un turno posterior aunque
+  exista: ej. a las 13:00 con turnos 12:00-15:00 y 20:00-23:30, no se puede pedir para las 21:00.
+- El desired puede caer en una **fecha calendario distinta** a la de "ahora" siempre que pertenezca al turno
+  objetivo que cruza medianoche (ej. viernes 22:00 → desired sábado 01:00 con turno viernes 20:00-02:00).
+- Errores de validación (`400 Bad Request`):
+  - `desiredDeliveryTime inválido` — ISO no parseable.
+  - `El horario deseado debe ser al menos <minimumDeliveryTime> minutos después de ahora`.
+  - `El local está cerrado ese día` — no hay turno objetivo.
+  - `El horario deseado debe estar entre <openingTime> y <maxOrderTime>` — fuera del turno objetivo.
 - El `total` se calcula **server-side** como `Σ (price × quantity)` usando el precio actual de cada
   producto (snapshot en `order_items`). **El `total` NO incluye el `deliveryFee`.
 - Cada `productId` se valida en `ProductsService.findOneForOrder()` con **el mismo filtro de visibilidad
@@ -492,8 +502,13 @@ Cuenta pedidos agrupados por estado, aplicando los mismos filtros opcionales
 
 ### `GET /:tenant/orders/admin/stats` 🔒
 
-Estadísticas del día.  
-Los montos se calculan en zona horaria Argentina (ART, UTC-3). Los pedidos cancelados **no** se incluyen en `revenueToday`.
+Estadísticas de la **jornada actual** (día operativo completo).  
+Los importes se calculan en zona horaria Argentina (ART, UTC-3). La jornada es la ventana `[inicio, fin)`
+del día operativo: `inicio` es el cierre real (`closingTime`) del turno del día anterior que cruza
+medianoche (o `00:00` AR del día si no arrastra) y `fin` es el cierre real del último turno del día que
+cruza medianoche (o `00:00` AR del día siguiente). Por ejemplo, un pedido de las `01:30` del sábado cuenta
+en la jornada del viernes si el turno del viernes cierra a las `02:00`. Sin turnos configurados, la jornada
+es el día calendario. Los pedidos cancelados **no** se incluyen en `revenueToday`.
 
 **Respuesta:**
 ```json
@@ -690,7 +705,8 @@ Idempotente: si no hay banner, no falla.
 ### Horarios (Schedule)
 
 #### `GET /:tenant/admin/schedule` 🔒
-Lista todos los horarios regulares.
+Lista todos los horarios regulares. Cada fila incluye el campo derivado `closesNextDay` (no persistido):
+`true` cuando `closingTime < openingTime`.
 
 #### `POST /:tenant/admin/schedule` 🔒
 Crea un horario regular.
@@ -703,10 +719,20 @@ Crea un horario regular.
 | `dayOfWeek` | number | 1 (lunes) – 7 (domingo), entero |
 | `openingTime` | string | `HH:MM` (`/^\d{2}:\d{2}$/`) |
 | `closingTime` | string | `HH:MM` (`/^\d{2}:\d{2}$/`) |
-| `maxOrderTime` | string (`HH:mm` o `HH:mm:ss`) | no | hora tope del día para programar entregas; si se omite, default = `closingTime - tenant.minimumDeliveryTime` |
+| `maxOrderTime` | string (`HH:mm` o `HH:mm:ss`), opcional | hora tope del día para programar entregas; si se omite, default = `closingTime - tenant.minimumDeliveryTime` |
+
+**Convención de cruce de medianoche:** si `closingTime < openingTime`, el turno cierra al **día siguiente**
+(ej. `20:00`–`02:00`). Si `closingTime == openingTime` → **400 Bad Request**. La respuesta agrega
+`closesNextDay: true` para los turnos que cruzan.
+
+**Solapamientos (400 Bad Request):** no se permite que dos turnos se solapen ni que se toquen. La validación
+corre sobre la **semana circular** en minutos absolutos (domingo enlaza con lunes), de modo que viernes
+`20:00`–`02:00` y sábado `00:00`–`03:00` se rechazan. El borde exacto también se rechaza (ej.
+`12:00`–`15:00` + `15:00`–`18:00`). También se valida contra las `availability_exceptions` de los días vecinos.
 
 #### `PATCH /:tenant/admin/schedule/:id` 🔒
-Actualiza un horario regular (mismos campos que creación, todos opcionales).
+Actualiza un horario regular (mismos campos que creación, todos opcionales). El chequeo
+`openingTime != closingTime` y los solapamientos se evalúan sobre los valores fusionados (existentes + enviados).
 
 #### `DELETE /:tenant/admin/schedule/:id` 🔒
 Elimina un horario regular. `200 OK` con cuerpo vacío (no hay `@HttpCode(204)`).
@@ -716,7 +742,8 @@ Elimina un horario regular. `200 OK` con cuerpo vacío (no hay `@HttpCode(204)`)
 ### Excepciones
 
 #### `GET /:tenant/admin/exceptions` 🔒
-Lista todas las excepciones de disponibilidad.
+Lista todas las excepciones de disponibilidad. Cada fila incluye el campo derivado `closesNextDay`
+(`true` cuando `closingTime < openingTime`).
 
 #### `POST /:tenant/admin/exceptions` 🔒
 Crea una excepción.
@@ -740,10 +767,22 @@ Crea una excepción.
 | `maxOrderTime` | string (HH:MM) | sí si `isOpen: true` | hora tope para entregas ese día; si se omite en el PATCH pero el día pasa a `isOpen: true`, queda `null` y se calcula como `closingTime - tenant.minimumDeliveryTime` |
 | `reason` | string | no | |
 
-Si `isOpen: true`, se requieren `openingTime`, `closingTime` y `maxOrderTime`. Si `isOpen: false`, los tres horarios se guardan como `null` (el service los anula explícitamente aunque se envíen).
+Si `isOpen: true`, se requieren `openingTime`, `closingTime` y `maxOrderTime`. Si `isOpen: false`, los tres
+horarios se guardan como `null` (el service los anula explícitamente aunque se envíen). Un `PATCH` parcial
+que deje la excepción con `openingTime == closingTime` devuelve **400 Bad Request**.
+
+**Convención de cruce de medianoche:** igual que en los horarios regulares, `closingTime < openingTime`
+significa que la excepción cierra al **día siguiente** (ej. `24/12 20:00`–`02:00` del 25/12). Por eso una
+excepción de `D-1` que cruza medianoche cubre la madrugada de `D`.
+
+**Solapamientos (400 Bad Request):** una excepción se valida contra otras excepciones abiertas de `fecha-1`,
+`fecha` y `fecha+1`, y contra el turno efectivo de `D-1` (su excepción si existe, o los `regular_schedules`
+de ese día) y de `D+1` si cruza medianoche. Un horario regular que cruza también se valida contra las
+excepciones de los días vecinos.
 
 #### `PATCH /:tenant/admin/exceptions/:id` 🔒
-Actualiza una excepción (campos parciales).
+Actualiza una excepción (campos parciales). El chequeo `openingTime != closingTime` y los solapamientos se
+evalúan sobre los valores fusionados (existentes + enviados).
 
 #### `DELETE /:tenant/admin/exceptions/:id` 🔒
 Elimina una excepción. `200 OK` con cuerpo vacío (no hay `@HttpCode(204)`).
@@ -902,9 +941,10 @@ Hello World!
 { "ordersToday": 5, "revenueToday": 12500, "pendingOrders": 2 }
 ```
 
-> `revenueToday` suma el `total` de pedidos del día **excepto** los cancelados. `ordersToday` sí los
-> incluye. `pendingOrders` cuenta **todos** los pedidos `PENDIENTE` del tenant, no solo los de hoy.
-> Todo calculado en zona horaria Argentina (ART, UTC-3).
+> Los tres valores se calculan sobre la **jornada actual** (día operativo completo, ventana `[inicio, fin)`,
+> no la medianoche fija). `revenueToday` suma el `total` de los pedidos de la jornada **excepto** los
+> cancelados; `ordersToday` sí los incluye; `pendingOrders` cuenta los `PENDIENTE` creados dentro de la
+> jornada. Todo calculado en zona horaria Argentina (ART, UTC-3).
 
 #### `TenantConfigResponseDto`
 ```json
@@ -929,13 +969,15 @@ Hello World!
 
 #### `RegularScheduleResponseDto`
 ```json
-{ "id": "uuid", "dayOfWeek": 1, "openingTime": "09:00", "closingTime": "18:00" }
+{ "id": "uuid", "dayOfWeek": 1, "openingTime": "09:00", "closingTime": "18:00", "maxOrderTime": "17:30", "closesNextDay": false }
 ```
+> `closesNextDay` es derivado (`closingTime < openingTime`); no se persiste.
 
 #### `ExceptionResponseDto`
 ```json
-{ "id": "uuid", "date": "2025-12-25", "isOpen": false, "openingTime": null, "closingTime": null, "reason": "Navidad" }
+{ "id": "uuid", "date": "2025-12-25", "isOpen": false, "openingTime": null, "closingTime": null, "maxOrderTime": null, "closesNextDay": false, "reason": "Navidad" }
 ```
+> `closesNextDay` es derivado y siempre `false` cuando `isOpen: false`.
 
 ---
 

@@ -74,7 +74,7 @@ Antes de responder cualquier petición, el agente activo debe leer en este orden
   - Controlar reglas críticas de negocio que los otros agentes pueden pasar por alto.
   - Revisar que no haya vulnerabilidades de aislamiento entre tenants.
 - **Checklist de validación:**
-  - [ ] ¿`dayOfWeek` usa convención 1=Lunes, 7=Domingo? ¿Se convierte correctamente desde `Date.getDay()` (JS usa 0=Domingo)?
+  - [ ] ¿`dayOfWeek` usa convención 1=Lunes, 7=Domingo? ¿Se deriva con `Intl.DateTimeFormat` en TZ AR (sin `Date.getDay()`)?
   - [ ] ¿Los estados terminales (`Entregado`, `Cancelado`, `No Retirado`) no tienen transiciones de salida?
   - [ ] ¿El SSE se cierra automáticamente cuando el pedido llega a estado terminal?
   - [ ] ¿`deliveryFee` se copia a la entidad `Delivery` al momento del pedido, no se lee en vivo del tenant?
@@ -155,9 +155,12 @@ PENDIENTE ──→ EN_PREPARACION ──→ LISTO ──→ ENTREGADO ✓
 
 ### Horarios — ISO 8601
 - `dayOfWeek`: `SMALLINT`, `1 = Lunes`, `7 = Domingo`.
-- JS `Date.getDay()` retorna `0 = Domingo`. La conversión es: `(date.getDay() + 6) % 7 + 1`.
 - Si `dayOfWeek` no tiene filas en `regular_schedules`, el local **no abre ese día**.
 - `AvailabilityException` con `isOpen = false`: `openingTime` y `closingTime` deben ser `null`.
+- **Cruce de medianoche (Propuesta A):** si `closingTime < openingTime`, el turno cierra al **día siguiente**. `closingTime == openingTime` se rechaza. No se permiten turnos solapados ni contiguos (validación sobre la semana circular, domingo enlaza con lunes).
+- **`desiredDeliveryTime`:** se valida contra el **turno objetivo** (el primero por inicio cuyo `maxOrderTime` no pasó), no contra una fecha arbitraria. Puede caer en fecha calendario siguiente si el turno cruza medianoche.
+- **Estadísticas:** `ordersToday`/`revenueToday`/`pendingOrders` se calculan por **jornada** (día operativo completo).
+- **Zona horaria:** toda conversión usa `Intl.DateTimeFormat` con `timeZone: 'America/Argentina/Buenos_Aires'`. **Prohibido** `Date.getHours()`, `Date.getDay()` y restar `86_400_000` ms. El VPS corre en UTC.
 
 ### Soft Delete
 - `@DeleteDateColumn()` **solo** en `Product` y `Category`.
@@ -173,7 +176,7 @@ PENDIENTE ──→ EN_PREPARACION ──→ LISTO ──→ ENTREGADO ✓
 ### Convención de nombres
 - **Código, campos y endpoints en inglés**: `status`, `cancellationReason`, `isActive`, `name`, `price`, `tenantId`, `dayOfWeek`, `trackingUuid`.
 - Los **valores** de enums de estados y pagos siguen en español: `PENDIENTE`, `EN_PREPARACION`, `LISTO`, `ENTREGADO`, `CANCELADO`, `NO_RETIRADO`, `EFECTIVO`, etc.
-- La conversión a ISO del día se mantiene: `(date.getDay() + 6) % 7 + 1`.
+- La conversión a ISO del día (`1=Lunes … 7=Domingo`) se deriva desde el día calendario en TZ AR (no usar `Date.getDay()`).
 
 ### SSE — Seguimiento de pedido
 - La conexión SSE se abre en `GET /:tenant/orders/:uuid/status-stream`, buscando el pedido por `trackingUuid`.
