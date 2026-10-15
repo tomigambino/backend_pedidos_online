@@ -84,6 +84,52 @@ export function resetThrottle(app: INestApplication): void {
   app.get<ThrottlerStorageService>(getStorageToken()).storage.clear();
 }
 
+// ---------------------------------------------------------------------------
+// Reloj congelado
+// ---------------------------------------------------------------------------
+// freezeTime congela SOLO `Date`, dejando reales todos los timers (setTimeout,
+// setInterval, setImmediate, nextTick, etc.) para que supertest/HTTP y las
+// conexiones de la base no se cuelguen con el reloj falso.
+//
+// Patrón obligatorio en cada suite que lo use:
+//
+//   import { freezeTime, restoreTime } from './e2e-app';
+//
+//   afterEach(() => restoreTime());
+//
+//   it('...', async () => {
+//     freezeTime('2026-10-16T01:00:00-03:00'); // o un Date / epoch ms
+//     // ...requests/queries con "ahora" fijo...
+//   });
+//
+// `restoreTime` debe llamarse siempre en afterEach: si no, el reloj falso
+// contamina el resto de los tests del worker.
+const REAL_TIMER_APIS = [
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+  'nextTick',
+  'hrtime',
+  'performance',
+  'queueMicrotask',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'requestIdleCallback',
+  'cancelIdleCallback',
+] as const;
+
+export function freezeTime(date: Date | string | number = new Date()): void {
+  const now = date instanceof Date ? date : new Date(date);
+  jest.useFakeTimers({ now, doNotFake: [...REAL_TIMER_APIS] });
+}
+
+export function restoreTime(): void {
+  jest.useRealTimers();
+}
+
 export function signToken(
   app: INestApplication,
   userId: string,
@@ -238,6 +284,36 @@ export async function seedOrder(
                          delivery_type, customer_id)
      VALUES ($1, $2, 'PENDIENTE', $3, $4, 'EFECTIVO', 'RETIRO_LOCAL', $5)`,
     [orderId, tenantId, randomUUID(), total, customerId],
+  );
+  return orderId;
+}
+
+// Inserta un pedido con `created_at` explícito, porque el DEFAULT `now()` de
+// Postgres NO respeta el reloj falso de Jest. Se usa con freezeTime para tests
+// de estadísticas por jornada. Respeta el tenantId recibido.
+export async function seedOrderAt(
+  app: INestApplication,
+  tenantId: string,
+  createdAt: Date | string,
+  options?: { total?: number; status?: string; customerName?: string },
+): Promise<string> {
+  const ds = app.get(DataSource);
+  const orderId = randomUUID();
+  const customerId = randomUUID();
+  const created = createdAt instanceof Date ? createdAt : new Date(createdAt);
+  const total = options?.total ?? 1000;
+  const status = options?.status ?? 'PENDIENTE';
+  const customerName = options?.customerName ?? 'Cliente jornada';
+
+  await ds.query(
+    `INSERT INTO customers (id, name, phone) VALUES ($1, $2, '1133334444')`,
+    [customerId, customerName],
+  );
+  await ds.query(
+    `INSERT INTO orders (id, tenant_id, status, tracking_uuid, total, "paymentMethod",
+                         delivery_type, customer_id, created_at, updated_at)
+     VALUES ($1, $2, $3::orders_status_enum, $4, $5, 'EFECTIVO', 'RETIRO_LOCAL', $6, $7, $7)`,
+    [orderId, tenantId, status, randomUUID(), total, customerId, created],
   );
   return orderId;
 }

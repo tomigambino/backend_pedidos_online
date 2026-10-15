@@ -17,8 +17,8 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json --runInBand",
-    "test:e2e:watch": "jest --config ./test/jest-e2e.json --runInBand --watch",
+    "test:e2e": "cross-env TZ=UTC jest --config ./test/jest-e2e.json --runInBand",
+    "test:e2e:watch": "cross-env TZ=UTC jest --config ./test/jest-e2e.json --runInBand --watch",
     "test:e2e:up": "docker compose -f docker-compose.test.yml up -d --wait",
     "test:e2e:down": "docker compose -f docker-compose.test.yml down -v",
     "seed:perf": "ts-node perf-testing/seed.ts"
@@ -61,6 +61,7 @@
     "@types/node": "^22.10.7",
     "@types/supertest": "^6.0.2",
     "@types/uuid": "^10.0.0",
+    "cross-env": "^7.0.3",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.2.2",
