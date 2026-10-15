@@ -4,4 +4,5 @@ export class RegularScheduleResponseDto {
   openingTime: string;
   closingTime: string;
   maxOrderTime: string | null;
+  closesNextDay: boolean;
 }

@@ -5,5 +5,6 @@ export class ExceptionResponseDto {
   openingTime: string | null;
   closingTime: string | null;
   maxOrderTime: string | null;
+  closesNextDay: boolean;
   reason: string | null;
 }
