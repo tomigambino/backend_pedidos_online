@@ -502,9 +502,9 @@ describe('Schedule CRUD con maxOrderTime', () => {
   });
 });
 
-describe('Exception CRUD con maxOrderTime', () => {
-  it('POST admin/exceptions con isOpen=true requiere maxOrderTime', async () => {
-    await request(app.getHttpServer())
+describe('Exception CRUD con maxOrderTime opcional', () => {
+  it('POST admin/exceptions con isOpen=true sin maxOrderTime persiste null', async () => {
+    const res = await request(app.getHttpServer())
       .post(`/${SLUG}/admin/exceptions`)
       .set(auth(token))
       .send({
@@ -513,7 +513,25 @@ describe('Exception CRUD con maxOrderTime', () => {
         openingTime: '10:00',
         closingTime: '15:00',
       })
-      .expect(400);
+      .expect(201);
+
+    expect(res.body.maxOrderTime).toBeNull();
+  });
+
+  it('POST admin/exceptions con isOpen=true, cruce de medianoche y sin maxOrderTime', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/admin/exceptions`)
+      .set(auth(token))
+      .send({
+        date: '2030-12-24',
+        isOpen: true,
+        openingTime: '20:00',
+        closingTime: '02:00',
+      })
+      .expect(201);
+
+    expect(res.body.maxOrderTime).toBeNull();
+    expect(res.body.closesNextDay).toBe(true);
   });
 
   it('POST admin/exceptions con isOpen=true persiste maxOrderTime', async () => {
