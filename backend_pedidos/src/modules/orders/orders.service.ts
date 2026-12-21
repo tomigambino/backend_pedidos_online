@@ -5,8 +5,11 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  Brackets,
   DataSource,
+  EntityManager,
   Repository,
+  SelectQueryBuilder,
   And,
   MoreThanOrEqual,
   LessThan,
@@ -36,6 +39,13 @@ import { OrdersSseService } from './orders-sse.service';
 import { FindOrdersQueryDto } from './dto/find-orders-query.dto';
 
 const AR_OFFSET = '-03:00';
+
+// Primer número de pedido de cada jornada. No arranca en 1 para no revelar
+// cuántos pedidos lleva el local.
+const FIRST_ORDER_NUMBER = 100;
+
+// Máximo de la columna int: buscar un número mayor haría fallar la consulta.
+const MAX_ORDER_NUMBER = 2_147_483_647;
 
 const APP_URL = process.env.APP_URL ?? 'http://localhost:3000';
 
@@ -79,6 +89,14 @@ function toWhatsappNumber(phone: string): string | null {
     return digits;
   }
   return null;
+}
+
+// Los pedidos anteriores a la numeración no tienen número: se muestran con el
+// código corto de seguimiento. El frontend aplica la misma regla.
+function orderCode(order: Order): string {
+  return order.orderNumber !== null
+    ? String(order.orderNumber)
+    : order.trackingUuid.slice(0, 8).toUpperCase();
 }
 
 @Injectable()
@@ -151,24 +169,33 @@ export class OrdersService {
       }
     }
 
-    return this.dataSource.transaction(async (manager) => {
-      // Snapshot de productos
-      const items = await Promise.all(
-        dto.items.map(async (itemDto) => {
-          // Delega a ProductsService — centraliza lógica y resuelve el isActive
-          const product = await this.productsService.findOneForOrder(
-            itemDto.productId,
-            tenantId,
-          );
-          const item = new OrderItem();
-          item.productId = product.id;
-          item.name = product.name;
-          item.price = product.price;
-          item.quantity = itemDto.quantity;
-          return item;
-        }),
-      );
+    // Lo que usa otras conexiones del pool se resuelve antes de abrir la
+    // transacción: adentro se espera el bloqueo del local, y pedir una segunda
+    // conexión mientras tanto podría agotar el pool con pedidos simultáneos.
+    // Snapshot de productos
+    const items = await Promise.all(
+      dto.items.map(async (itemDto) => {
+        // Delega a ProductsService — centraliza lógica y resuelve el isActive
+        const product = await this.productsService.findOneForOrder(
+          itemDto.productId,
+          tenantId,
+        );
+        const item = new OrderItem();
+        item.productId = product.id;
+        item.name = product.name;
+        item.price = product.price;
+        item.quantity = itemDto.quantity;
+        return item;
+      }),
+    );
 
+    // La jornada y createdAt salen del mismo instante, así el número y las
+    // estadísticas ubican al pedido en la misma jornada.
+    const createdAt = new Date();
+    const { operationalDate: jornadaDate } =
+      await this.tenantsService.getCurrentJornadaWindow(tenantId, createdAt);
+
+    return this.dataSource.transaction(async (manager) => {
       const customer = new Customer();
       customer.name = dto.customer.name;
       customer.phone = dto.customer.phone;
@@ -195,6 +222,13 @@ export class OrdersService {
       order.tenantId = tenantId;
       order.status = OrderStatus.PENDIENTE;
       order.trackingUuid = uuid();
+      order.jornadaDate = jornadaDate;
+      order.orderNumber = await this.nextOrderNumber(
+        manager,
+        tenantId,
+        jornadaDate,
+      );
+      order.createdAt = createdAt;
       order.cancellationReason = null;
       order.total = total;
       order.paymentMethod = dto.paymentMethod;
@@ -210,6 +244,32 @@ export class OrdersService {
       const saved = await manager.getRepository(Order).save(order);
       return this.toResponse(saved);
     });
+  }
+
+  /**
+   * Siguiente número de pedido del local en la jornada. Bloquea la fila del tenant
+   * hasta el final de la transacción, así dos pedidos simultáneos no lo repiten.
+   *
+   * El reinicio por jornada se decide solo acá: para una numeración continua por
+   * local alcanza con quitar la condición de jornadaDate.
+   */
+  private async nextOrderNumber(
+    manager: EntityManager,
+    tenantId: string,
+    jornadaDate: string,
+  ): Promise<number> {
+    await manager.findOneOrFail(Tenant, {
+      select: { id: true },
+      where: { id: tenantId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    const row = await manager
+      .createQueryBuilder(Order, 'o')
+      .select('MAX(o.orderNumber)', 'last')
+      .where('o.tenantId = :tenantId', { tenantId })
+      .andWhere('o.jornadaDate = :jornadaDate', { jornadaDate })
+      .getRawOne<{ last: number | null }>();
+    return row?.last ? row.last + 1 : FIRST_ORDER_NUMBER;
   }
 
   async findAll(
@@ -229,7 +289,7 @@ export class OrdersService {
       qb.andWhere('order.status = :status', { status });
     }
     if (search) {
-      qb.andWhere('customer.name ILIKE :search', { search: `%${search}%` });
+      this.applySearch(qb, search);
     }
     if (dateFrom) {
       const start = new Date(`${dateFrom}T00:00:00${AR_OFFSET}`);
@@ -266,9 +326,7 @@ export class OrdersService {
       .where('order.tenantId = :tenantId', { tenantId });
 
     if (query.search) {
-      qb.andWhere('customer.name ILIKE :search', {
-        search: `%${query.search}%`,
-      });
+      this.applySearch(qb, query.search);
     }
     if (query.dateFrom) {
       const start = new Date(`${query.dateFrom}T00:00:00${AR_OFFSET}`);
@@ -406,13 +464,13 @@ export class OrdersService {
       hasBankData
     ) {
       return (
-        `¡Hola ${order.customer.name}! Tu pedido #${order.trackingUuid.slice(0, 8).toUpperCase()} en ${tenantName} está ${statusText}. Para completar el pago por transferencia:\n\n` +
+        `¡Hola ${order.customer.name}! Tu pedido #${orderCode(order)} en ${tenantName} está ${statusText}. Para completar el pago por transferencia:\n\n` +
         `Banco: ${tenant.bank}\nAlias: ${tenant.alias}\nCBU: ${tenant.cbu}\nTitular: ${tenant.accountHolder}\nMonto: $${Number(order.total).toLocaleString('es-AR')}\n\n` +
         `Seguilo en tiempo real acá: ${trackingUrl}${scheduledLine}\nCualquier consulta, quedo a disposición. ¡Gracias por tu compra!`
       );
     }
 
-    return `¡Hola ${order.customer.name}! Tu pedido #${order.trackingUuid.slice(0, 8).toUpperCase()} en ${tenantName} está ${statusText}. Seguilo en tiempo real acá: ${trackingUrl}.${scheduledLine} Cualquier consulta, quedo a disposición. ¡Gracias por tu compra!`;
+    return `¡Hola ${order.customer.name}! Tu pedido #${orderCode(order)} en ${tenantName} está ${statusText}. Seguilo en tiempo real acá: ${trackingUrl}.${scheduledLine} Cualquier consulta, quedo a disposición. ¡Gracias por tu compra!`;
   }
 
   async updateCustomerPhone(
@@ -470,6 +528,23 @@ export class OrdersService {
     return { ordersToday, revenueToday, pendingOrders };
   }
 
+  // Busca por nombre del cliente y, si el texto es un número (con o sin #),
+  // también por número de pedido exacto. Los Brackets encierran el OR para que
+  // no se escape del filtro por tenantId.
+  private applySearch(qb: SelectQueryBuilder<Order>, search: string): void {
+    const digits = /^#?(\d+)$/.exec(search.trim())?.[1];
+    const orderNumber = digits ? Number(digits) : null;
+
+    qb.andWhere(
+      new Brackets((where) => {
+        where.where('customer.name ILIKE :search', { search: `%${search}%` });
+        if (orderNumber !== null && orderNumber <= MAX_ORDER_NUMBER) {
+          where.orWhere('order.orderNumber = :orderNumber', { orderNumber });
+        }
+      }),
+    );
+  }
+
   private async findOneOrFail(
     id: string,
     tenantId: string,
@@ -489,6 +564,7 @@ export class OrdersService {
       tenantId: order.tenantId,
       status: order.status,
       trackingUuid: order.trackingUuid,
+      orderNumber: order.orderNumber,
       cancellationReason: order.cancellationReason ?? null,
       total: Number(order.total),
       paymentMethod: order.paymentMethod,

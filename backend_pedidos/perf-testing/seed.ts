@@ -139,6 +139,12 @@ async function seedOrders(
     const daysAgo = (i - 1) % 60;
     const createdAt = new Date(now.getTime() - daysAgo * 24 * 60 * 60 * 1000);
     const trackingUuid = uuidv4();
+    // El tenant de performance no tiene horarios: su jornada es el día calendario AR.
+    // Cada día recibe un pedido por vuelta de 60, numerados desde 100.
+    const jornadaDate = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Argentina/Buenos_Aires',
+    }).format(createdAt);
+    const orderNumber = 100 + Math.floor((i - 1) / 60);
     const cancellationReason = status === 'CANCELADO' ? `Cancellation reason for order ${i}` : null;
 
     const itemCount = 1 + ((i - 1) % 5);
@@ -159,9 +165,9 @@ async function seedOrders(
     }
 
     await dataSource.query(
-      `INSERT INTO orders (id, tenant_id, status, tracking_uuid, cancellation_reason, total, "paymentMethod", delivery_type, customer_id, delivery_id, notes, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, null, null, $10, $10)`,
-      [orderId, tenantId, status, trackingUuid, cancellationReason, total, paymentMethod, deliveryType, customerId, createdAt]
+      `INSERT INTO orders (id, tenant_id, status, tracking_uuid, cancellation_reason, total, "paymentMethod", delivery_type, customer_id, delivery_id, notes, created_at, updated_at, jornada_date, order_number)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, null, null, $10, $10, $11, $12)`,
+      [orderId, tenantId, status, trackingUuid, cancellationReason, total, paymentMethod, deliveryType, customerId, createdAt, jornadaDate, orderNumber]
     );
 
     for (const item of orderItems) {

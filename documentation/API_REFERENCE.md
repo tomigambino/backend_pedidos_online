@@ -462,7 +462,7 @@ Lista todos los pedidos (paginados, más recientes primero).
 | `page` | number (≥1) | default 1 |
 | `limit` | number (1–100) | default 10 |
 | `status` | `OrderStatus` | filtra por estado (opcional) |
-| `search` | string (≤120) | filtra por nombre de cliente (`ILIKE`) |
+| `search` | string (≤120) | filtra por nombre de cliente (`ILIKE`). Si es un número, con o sin `#` (`101`, `#101`), también trae los pedidos con ese `orderNumber` exacto, de cualquier jornada |
 | `dateFrom` | string (ISO date) | pedidos desde esa fecha |
 | `dateTo` | string (ISO date) | pedidos hasta esa fecha (fin de día inclusive) |
 
@@ -571,7 +571,7 @@ Genera un enlace de WhatsApp con el resumen del pedido para notificar al cliente
 ```json
 {
   "url": "https://wa.me/5491155551234?text=...",
-  "message": "¡Hola Juan! Tu pedido #A1B2C3D4 en Mi Tienda está pendiente. Seguilo en tiempo real acá: http://localhost:3000/mi-tienda/pedido/<trackingUuid>. ..."
+  "message": "¡Hola Juan! Tu pedido #101 en Mi Tienda está pendiente. Seguilo en tiempo real acá: http://localhost:3000/mi-tienda/pedido/<trackingUuid>. ..."
 }
 ```
 
@@ -844,6 +844,7 @@ Hello World!
   "tenantId": "uuid",
   "status": "PENDIENTE",
   "trackingUuid": "uuid",
+  "orderNumber": 101,
   "cancellationReason": null,
   "total": 3000,
   "paymentMethod": "EFECTIVO",
@@ -875,6 +876,13 @@ Hello World!
   "updatedAt": "2025-01-01T12:00:00.000Z"
 }
 ```
+
+> `orderNumber` es el número visible del pedido, correlativo por local y por **jornada** (la del momento de
+> creación, aunque el pedido esté programado para otra): arranca en `100` y vuelve a `100` en cada jornada.
+> Se puede repetir entre jornadas y entre locales, así que no identifica al pedido: para eso están `id` y
+> `trackingUuid`. Ninguna ruta pública permite buscar por número.
+> Es `null` en los pedidos anteriores a la numeración: ahí se muestran los primeros 8 caracteres de
+> `trackingUuid` en mayúsculas.
 
 > `delivery` es `null` cuando `deliveryType = RETIRO_LOCAL`.
 

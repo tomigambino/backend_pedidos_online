@@ -265,6 +265,14 @@ export async function seedException(
   return id;
 }
 
+// Mismo criterio que el backend para numerar, salvo la jornada: acá es el día
+// calendario AR de `created_at` (no mira los turnos del local).
+const seedJornada = (createdAt: string) =>
+  `(${createdAt} AT TIME ZONE 'America/Argentina/Buenos_Aires')::date`;
+const seedOrderNumber = (createdAt: string) =>
+  `(SELECT COALESCE(MAX(order_number) + 1, 100) FROM orders
+     WHERE tenant_id = $2 AND jornada_date = ${seedJornada(createdAt)})`;
+
 export async function seedOrder(
   app: INestApplication,
   tenantId: string,
@@ -281,8 +289,9 @@ export async function seedOrder(
   );
   await ds.query(
     `INSERT INTO orders (id, tenant_id, status, tracking_uuid, total, "paymentMethod",
-                         delivery_type, customer_id)
-     VALUES ($1, $2, 'PENDIENTE', $3, $4, 'EFECTIVO', 'RETIRO_LOCAL', $5)`,
+                         delivery_type, customer_id, jornada_date, order_number)
+     VALUES ($1, $2, 'PENDIENTE', $3, $4, 'EFECTIVO', 'RETIRO_LOCAL', $5,
+             ${seedJornada('now()')}, ${seedOrderNumber('now()')})`,
     [orderId, tenantId, randomUUID(), total, customerId],
   );
   return orderId;
@@ -311,8 +320,10 @@ export async function seedOrderAt(
   );
   await ds.query(
     `INSERT INTO orders (id, tenant_id, status, tracking_uuid, total, "paymentMethod",
-                         delivery_type, customer_id, created_at, updated_at)
-     VALUES ($1, $2, $3::orders_status_enum, $4, $5, 'EFECTIVO', 'RETIRO_LOCAL', $6, $7, $7)`,
+                         delivery_type, customer_id, created_at, updated_at,
+                         jornada_date, order_number)
+     VALUES ($1, $2, $3::orders_status_enum, $4, $5, 'EFECTIVO', 'RETIRO_LOCAL', $6, $7, $7,
+             ${seedJornada('$7::timestamptz')}, ${seedOrderNumber('$7::timestamptz')})`,
     [orderId, tenantId, status, randomUUID(), total, customerId, created],
   );
   return orderId;

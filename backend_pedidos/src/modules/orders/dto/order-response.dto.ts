@@ -10,6 +10,7 @@ export class OrderResponseDto {
   tenantId: string;
   status: OrderStatus;
   trackingUuid: string;
+  orderNumber: number | null;
   cancellationReason: string | null;
   total: number;
   paymentMethod: PaymentMethod;
