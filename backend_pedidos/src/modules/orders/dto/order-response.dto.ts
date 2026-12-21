@@ -29,6 +29,7 @@ export class OrderResponseDto {
   deliveryType: DeliveryType;
   notes: string | null;
   desiredDeliveryTime: Date | null;
+  estimatedReadyAt: Date | null;
   customer: CustomerResponseDto;
   delivery: DeliveryResponseDto | null;
   items: OrderItemResponseDto[];

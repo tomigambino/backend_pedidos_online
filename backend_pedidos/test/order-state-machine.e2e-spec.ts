@@ -424,7 +424,5 @@ describe('Máquina de estados de pedidos', () => {
       expect(itemAfter.name).toBe(itemBefore.name);
       expect(totalAfter).toBe(totalBefore);
     });
-
-    it.todo('el SSE cierra automáticamente al llegar a un estado terminal');
   });
 });

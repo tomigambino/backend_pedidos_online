@@ -27,10 +27,7 @@ import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
 import { StatsResponseDto } from './dto/stats-response.dto';
 import { PaginatedResult } from '../../common/interfaces/paginated-result.interface';
-import {
-  TERMINAL_STATES,
-  VALID_TRANSITIONS,
-} from './constants/order-transitions';
+import { VALID_TRANSITIONS } from './constants/order-transitions';
 import { OrderStatus } from '../../common/enums/order-status.enum';
 import { DeliveryType } from '../../common/enums/delivery-type.enum';
 import { OrderOrigin } from '../../common/enums/order-origin.enum';
@@ -68,6 +65,10 @@ function delayMinutesFor(tenant: Tenant, deliveryType: DeliveryType): number {
   return deliveryType === DeliveryType.ENVIO_DOMICILIO
     ? tenant.deliveryDelayMinutes
     : tenant.pickupDelayMinutes;
+}
+
+function minutesFromNow(minutes: number): Date {
+  return new Date(Date.now() + minutes * 60_000);
 }
 
 @Injectable()
@@ -394,7 +395,11 @@ export class OrdersService {
     id: string,
     tenantId: string,
     userId: string,
-    { status: newStatus, cancellationReason }: UpdateOrderStatusDto,
+    {
+      status: newStatus,
+      cancellationReason,
+      estimatedMinutes,
+    }: UpdateOrderStatusDto,
   ): Promise<OrderResponseDto> {
     const order = await this.dataSource.transaction(async (manager) => {
       const locked = await this.lockOrder(manager, id, tenantId);
@@ -412,16 +417,52 @@ export class OrdersService {
           ? (cancellationReason ?? null)
           : null;
 
+      if (
+        newStatus === OrderStatus.EN_PREPARACION &&
+        !locked.desiredDeliveryTime
+      ) {
+        const tenant = await manager.findOneByOrFail(Tenant, { id: tenantId });
+        const minutes =
+          estimatedMinutes ?? delayMinutesFor(tenant, locked.deliveryType);
+        locked.estimatedReadyAt = minutes ? minutesFromNow(minutes) : null;
+      }
+
       const saved = await manager.save(locked);
       await this.recordStatus(manager, saved, userId, new Date());
       return saved;
     });
 
-    this.sseService.emit(order.trackingUuid, order.status);
-    if (TERMINAL_STATES.includes(order.status)) {
-      this.sseService.close(order.trackingUuid);
-    }
+    this.sseService.notify(order.trackingUuid);
 
+    return this.toResponse(order);
+  }
+
+  async updateEstimatedTime(
+    id: string,
+    tenantId: string,
+    addMinutes: number,
+  ): Promise<OrderResponseDto> {
+    const order = await this.dataSource.transaction(async (manager) => {
+      const locked = await this.lockOrder(manager, id, tenantId);
+      if (
+        locked.status !== OrderStatus.EN_PREPARACION ||
+        locked.desiredDeliveryTime
+      ) {
+        throw new BadRequestException(
+          'Solo se puede cambiar la hora estimada de un pedido en preparación que no sea programado',
+        );
+      }
+      // Si la hora ya pasó, los minutos se suman desde ahora.
+      const now = Date.now();
+      const current = locked.estimatedReadyAt?.getTime() ?? now;
+      const base = addMinutes > 0 ? Math.max(current, now) : current;
+      locked.estimatedReadyAt = new Date(
+        Math.max(base + addMinutes * 60_000, now),
+      );
+      return manager.save(locked);
+    });
+
+    this.sseService.notify(order.trackingUuid);
     return this.toResponse(order);
   }
 
@@ -661,6 +702,7 @@ export class OrdersService {
       deliveryType: order.deliveryType,
       notes: order.notes ?? null,
       desiredDeliveryTime: order.desiredDeliveryTime ?? null,
+      estimatedReadyAt: order.estimatedReadyAt ?? null,
       customer: {
         id: order.customer?.id,
         name: order.customer?.name,

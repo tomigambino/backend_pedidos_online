@@ -116,6 +116,11 @@ export class Order {
   })
   desiredDeliveryTime: Date | null;
 
+  // Hora prometida al cliente. Se fija al confirmar el pedido, a partir de la
+  // demora del local. Es null hasta entonces y en los pedidos programados.
+  @Column({ name: 'estimated_ready_at', type: 'timestamptz', nullable: true })
+  estimatedReadyAt: Date | null;
+
   @OneToMany(() => OrderItem, (item) => item.order, { cascade: true })
   items: OrderItem[];
 

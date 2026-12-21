@@ -11,8 +11,7 @@ import {
   Sse,
   UseGuards,
 } from '@nestjs/common';
-import { Observable, concat, defer } from 'rxjs';
-import { map, takeWhile, finalize } from 'rxjs/operators';
+import { Observable } from 'rxjs';
 import { Throttle } from '@nestjs/throttler';
 import { OrdersService } from './orders.service';
 import { OrdersSseService } from './orders-sse.service';
@@ -24,8 +23,8 @@ import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { UpdateOrderPaymentDto } from './dto/update-order-payment.dto';
 import { UpdateCustomerPhoneDto } from './dto/update-customer-phone.dto';
-import { TERMINAL_STATES } from './constants/order-transitions';
-import { OrderStatus } from '../../common/enums/order-status.enum';
+import { UpdateEstimatedTimeDto } from './dto/update-estimated-time.dto';
+import { buildTrackingStream } from './utils/tracking-stream.util';
 
 @Controller(':tenant/orders')
 export class OrdersController {
@@ -86,6 +85,16 @@ export class OrdersController {
     return this.ordersService.updateStatus(id, tenantId, userId, dto);
   }
 
+  @Patch(':id/estimated-time')
+  @UseGuards(JwtAuthGuard)
+  updateEstimatedTime(
+    @Param('id', ParseUUIDPipe) id: string,
+    @TenantId() tenantId: string,
+    @Body() dto: UpdateEstimatedTimeDto,
+  ) {
+    return this.ordersService.updateEstimatedTime(id, tenantId, dto.addMinutes);
+  }
+
   @Patch(':id/payment')
   @UseGuards(JwtAuthGuard)
   updatePayment(
@@ -136,24 +145,10 @@ export class OrdersController {
     @Param('uuid', ParseUUIDPipe) uuid: string,
     @TenantId() tenantId: string,
   ): Observable<MessageEvent> {
-    this.sseService.connect(uuid);
-
-    // defer para que la consulta ocurra en el momento de suscripción
-    const initial$ = defer(async () => {
-      const order = await this.ordersService.findByTracking(uuid, tenantId);
-      return order.status;
-    });
-
-    const updates$ = this.sseService.getOrCreate(uuid).asObservable();
-
-    return concat(initial$, updates$).pipe(
-      map((status) => ({ data: status })),
-      // Completa automáticamente al llegar a estado terminal
-      takeWhile(
-        (event) => !TERMINAL_STATES.includes(event.data as OrderStatus),
-        true,
-      ),
-      finalize(() => this.sseService.disconnect(uuid)),
-    );
+    return buildTrackingStream(async () => {
+      const { status, estimatedReadyAt } =
+        await this.ordersService.findByTracking(uuid, tenantId);
+      return { status, estimatedReadyAt };
+    }, this.sseService.changes(uuid));
   }
 }

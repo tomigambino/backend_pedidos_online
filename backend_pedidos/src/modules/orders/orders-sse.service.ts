@@ -1,46 +1,27 @@
 import { Injectable } from '@nestjs/common';
-import { Subject } from 'rxjs';
-import { OrderStatus } from '../../common/enums/order-status.enum';
+import { Observable, Subject } from 'rxjs';
 
+/** Avisa a quien tenga abierto el seguimiento de un pedido que hubo un cambio. */
 @Injectable()
 export class OrdersSseService {
-  private streams = new Map<string, Subject<OrderStatus>>();
-  private connections = new Map<string, number>();
+  private readonly streams = new Map<string, Set<Subject<void>>>();
 
-  connect(trackingUuid: string): void {
-    this.getOrCreate(trackingUuid);
-    this.connections.set(
-      trackingUuid,
-      (this.connections.get(trackingUuid) ?? 0) + 1,
-    );
+  // Cada conexión tiene su canal, que se libera solo cuando se corta.
+  changes(trackingUuid: string): Observable<void> {
+    return new Observable((subscriber) => {
+      const channel = new Subject<void>();
+      const channels = this.streams.get(trackingUuid) ?? new Set();
+      this.streams.set(trackingUuid, channels.add(channel));
+      const subscription = channel.subscribe(subscriber);
+      return () => {
+        subscription.unsubscribe();
+        channels.delete(channel);
+        if (channels.size === 0) this.streams.delete(trackingUuid);
+      };
+    });
   }
 
-  disconnect(trackingUuid: string): void {
-    const remaining = (this.connections.get(trackingUuid) ?? 1) - 1;
-    if (remaining <= 0) {
-      this.connections.delete(trackingUuid);
-      this.close(trackingUuid);
-    } else {
-      this.connections.set(trackingUuid, remaining);
-    }
-  }
-
-  getOrCreate(trackingUuid: string): Subject<OrderStatus> {
-    if (!this.streams.has(trackingUuid)) {
-      this.streams.set(trackingUuid, new Subject<OrderStatus>());
-    }
-    return this.streams.get(trackingUuid)!;
-  }
-
-  emit(trackingUuid: string, status: OrderStatus): void {
-    this.streams.get(trackingUuid)?.next(status);
-  }
-
-  close(trackingUuid: string): void {
-    const subject = this.streams.get(trackingUuid);
-    if (subject) {
-      subject.complete();
-      this.streams.delete(trackingUuid);
-    }
+  notify(trackingUuid: string): void {
+    this.streams.get(trackingUuid)?.forEach((channel) => channel.next());
   }
 }
