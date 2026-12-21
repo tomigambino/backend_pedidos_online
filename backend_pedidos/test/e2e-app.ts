@@ -17,6 +17,11 @@ dotenv.config({
 
 const EXPECTED_PORT = '5434';
 
+const workerId = Number(process.env.JEST_WORKER_ID ?? 1);
+if (workerId > 1) {
+  process.env.DB_NAME = `pedidos_online_${workerId}_test`;
+}
+
 const dbName = process.env.DB_NAME ?? '';
 if (!/_test$/.test(dbName)) {
   throw new Error(
