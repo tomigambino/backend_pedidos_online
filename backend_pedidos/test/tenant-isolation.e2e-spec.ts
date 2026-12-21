@@ -200,21 +200,28 @@ describe('Aislamiento entre tenants', () => {
   });
 
   describe('frontera de confianza del token', () => {
-    it('un token firmado con el tenantId de B opera sobre B', async () => {
+    it('un token con el usuario de A y el tenantId de B no sirve → 401', async () => {
       const token = signToken(app, fixture.userA, fixture.tenantB);
 
       const res = await request(app.getHttpServer())
         .get(`/${SLUG_B}/admin/schedule`)
         .set(auth(token));
 
-      expect(res.status).toBe(200);
-      expect(res.body[0].dayOfWeek).toBe(2);
-      expect(res.body[0].openingTime).toBe('10:00:00');
+      expect(res.status).toBe(401);
     });
 
-    it.todo(
-      'JwtStrategy.validate no verifica que el usuario exista: un token válido 7 días después de borrar al dueño sigue operando. Ver PENDING.md [Media].',
-    );
+    it('el token de un usuario borrado deja de servir → 401', async () => {
+      const token = signToken(app, fixture.userA, fixture.tenantA);
+      await app
+        .get(DataSource)
+        .query('DELETE FROM users WHERE id = $1', [fixture.userA]);
+
+      const res = await request(app.getHttpServer())
+        .get(`/${SLUG_A}/admin/schedule`)
+        .set(auth(token));
+
+      expect(res.status).toBe(401);
+    });
   });
 
   describe('integridad de la base de test', () => {

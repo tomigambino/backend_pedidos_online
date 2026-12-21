@@ -2,12 +2,13 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Post,
   Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { CookieOptions, Request, Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
@@ -15,6 +16,18 @@ import { RegisterDto } from './dto/register.dto';
 import { JwtAuthGuard } from './guards/jwt-auth/jwt-auth.guard';
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
+
+const SESSION_COOKIE = 'access_token';
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Al borrar la cookie hay que repetir las opciones con las que se creó.
+function sessionCookieOptions(): CookieOptions {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+  };
+}
 
 @Controller()
 export class AuthController {
@@ -27,11 +40,9 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { accessToken } = await this.authService.register(dto);
-    res.cookie('access_token', accessToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+    res.cookie(SESSION_COOKIE, accessToken, {
+      ...sessionCookieOptions(),
+      maxAge: SESSION_MAX_AGE_MS,
     });
     return { success: true };
   }
@@ -43,13 +54,29 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { accessToken } = await this.authService.login(dto);
-    res.cookie('access_token', accessToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+    res.cookie(SESSION_COOKIE, accessToken, {
+      ...sessionCookieOptions(),
+      maxAge: SESSION_MAX_AGE_MS,
     });
     return { success: true };
+  }
+
+  // Sin guard: también tiene que poder borrar una cookie vencida.
+  @HttpCode(204)
+  @Post('auth/logout')
+  logout(@Res({ passthrough: true }) res: Response) {
+    res.clearCookie(SESSION_COOKIE, sessionCookieOptions());
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(204)
+  @Post('auth/logout-all')
+  async logoutAll(
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.authService.closeAllSessions(req.user.userId);
+    res.clearCookie(SESSION_COOKIE, sessionCookieOptions());
   }
 
   @UseGuards(JwtAuthGuard)

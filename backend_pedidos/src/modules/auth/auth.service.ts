@@ -12,6 +12,7 @@ import { User } from './entities/user.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { JwtPayload } from './strategies/jwt.strategy';
 import { UserRole } from '../../common/enums/user-role.enum';
 
 const DUMMY_HASH =
@@ -65,10 +66,7 @@ export class AuthService {
 
       await queryRunner.commitTransaction();
 
-      const payload = { userId: savedUser.id, tenantId: savedTenant.id };
-      return {
-        accessToken: this.jwtService.sign(payload),
-      };
+      return { accessToken: this.signToken(savedUser) };
     } catch (err) {
       await queryRunner.rollbackTransaction();
       throw err;
@@ -86,12 +84,15 @@ export class AuthService {
       dto.password,
       user?.password ?? DUMMY_HASH,
     );
-    if (!user || !isValid) {
+    if (!user || !isValid || !user.isActive) {
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
-    const payload = { userId: user.id, tenantId: user.tenantId };
-    return { accessToken: this.jwtService.sign(payload) };
+    return { accessToken: this.signToken(user) };
+  }
+
+  async closeAllSessions(userId: string): Promise<void> {
+    await this.userRepo.increment({ id: userId }, 'tokenVersion', 1);
   }
 
   async getMe(userId: string) {
@@ -106,5 +107,14 @@ export class AuthService {
       tenantSlug: user.tenant.slug,
       tenantName: user.tenant.name,
     };
+  }
+
+  private signToken(user: User): string {
+    const payload: JwtPayload = {
+      userId: user.id,
+      tenantId: user.tenantId,
+      tokenVersion: user.tokenVersion,
+    };
+    return this.jwtService.sign(payload);
   }
 }

@@ -251,4 +251,92 @@ describe('Autenticación', () => {
       expect(res.body).toEqual([]);
     });
   });
+
+  describe('email en minúsculas', () => {
+    it('registra y permite entrar sin importar mayúsculas ni espacios', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send(registerBody({ email: ' Duenio@Negocio.TEST ' }))
+        .expect(201);
+      const [user] = await app.get(DataSource).query('SELECT email FROM users');
+      expect(user.email).toBe(EMAIL);
+
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'DUENIO@negocio.test', password: PASSWORD })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send(registerBody({ email: 'DUENIO@negocio.test', tenantSlug: 'otro' }))
+        .expect(400);
+    });
+
+    it('la base rechaza un email con mayúsculas', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send(registerBody())
+        .expect(201);
+      await expect(
+        app.get(DataSource).query(`UPDATE users SET email = 'A@b.test'`),
+      ).rejects.toThrow(/CHK_users_email_lowercase/);
+    });
+  });
+
+  describe('cierre de sesión', () => {
+    async function openSession(): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: EMAIL, password: PASSWORD })
+        .expect(201);
+      return accessCookie(res);
+    }
+
+    const me = (cookie: string) =>
+      request(app.getHttpServer()).get('/auth/me').set('Cookie', cookie);
+
+    beforeEach(async () => {
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send(registerBody())
+        .expect(201);
+    });
+
+    it('logout borra la cookie, incluso sin una sesión válida', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/logout')
+        .set('Cookie', 'access_token=vencido')
+        .expect(204);
+      const [cookie] = res.headers['set-cookie'] as unknown as string[];
+      expect(cookie).toMatch(/^access_token=;.*Expires=Thu, 01 Jan 1970/);
+    });
+
+    it('logout-all corta todas las sesiones y deja volver a entrar', async () => {
+      const [one, two] = [await openSession(), await openSession()];
+      await me(two).expect(200);
+
+      await request(app.getHttpServer())
+        .post('/auth/logout-all')
+        .set('Cookie', one)
+        .expect(204);
+
+      await me(one).expect(401);
+      await me(two).expect(401);
+      await me(await openSession()).expect(200);
+    });
+
+    it('logout-all exige sesión', async () => {
+      await request(app.getHttpServer()).post('/auth/logout-all').expect(401);
+    });
+
+    it('un usuario desactivado pierde la sesión y no puede entrar', async () => {
+      const cookie = await openSession();
+      await app.get(DataSource).query('UPDATE users SET is_active = false');
+
+      await me(cookie).expect(401);
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: EMAIL, password: PASSWORD })
+        .expect(401);
+    });
+  });
 });

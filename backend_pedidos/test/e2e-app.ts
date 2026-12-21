@@ -139,8 +139,9 @@ export function signToken(
   app: INestApplication,
   userId: string,
   tenantId: string,
+  tokenVersion = 0,
 ): string {
-  return app.get(JwtService).sign({ userId, tenantId });
+  return app.get(JwtService).sign({ userId, tenantId, tokenVersion });
 }
 
 export function cookieFor(token: string): string {
