@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TenantsService } from './tenants.service';
+import { SchedulesService } from './schedules.service';
+import { JornadaService } from './jornada.service';
 import { TenantsController } from './tenants.controller';
 import { Tenant } from './entities/tenant.entity';
 import { RegularSchedule } from './entities/regular-schedule.entity';
@@ -12,8 +14,8 @@ import { CloudinaryModule } from '../cloudinary/cloudinary.module';
     TypeOrmModule.forFeature([Tenant, RegularSchedule, AvailabilityException]),
     CloudinaryModule,
   ],
-  providers: [TenantsService],
+  providers: [TenantsService, SchedulesService, JornadaService],
   controllers: [TenantsController],
-  exports: [TenantsService],
+  exports: [JornadaService],
 })
 export class TenantsModule {}

@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { TenantsService } from './tenants.service';
+import { SchedulesService } from './schedules.service';
 import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { CreateRegularScheduleDto } from './dto/create-regular-schedule.dto';
 import { UpdateRegularScheduleDto } from './dto/update-regular-schedule.dto';
@@ -27,7 +28,10 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
 
 @Controller(':tenant')
 export class TenantsController {
-  constructor(private readonly tenantsService: TenantsService) {}
+  constructor(
+    private readonly tenantsService: TenantsService,
+    private readonly schedulesService: SchedulesService,
+  ) {}
 
   @Get('availability')
   getAvailability(@TenantId() tenantId: string) {
@@ -60,7 +64,7 @@ export class TenantsController {
   @UseGuards(JwtAuthGuard)
   @Get('admin/schedule')
   findSchedule(@TenantId() tenantId: string) {
-    return this.tenantsService.findSchedule(tenantId);
+    return this.schedulesService.findSchedule(tenantId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -69,7 +73,7 @@ export class TenantsController {
     @Body() dto: CreateRegularScheduleDto,
     @TenantId() tenantId: string,
   ) {
-    return this.tenantsService.createSchedule(dto, tenantId);
+    return this.schedulesService.createSchedule(dto, tenantId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -79,7 +83,7 @@ export class TenantsController {
     @Body() dto: UpdateRegularScheduleDto,
     @TenantId() tenantId: string,
   ) {
-    return this.tenantsService.updateSchedule(id, dto, tenantId);
+    return this.schedulesService.updateSchedule(id, dto, tenantId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -88,13 +92,13 @@ export class TenantsController {
     @Param('id', ParseUUIDPipe) id: string,
     @TenantId() tenantId: string,
   ) {
-    return this.tenantsService.deleteSchedule(id, tenantId);
+    return this.schedulesService.deleteSchedule(id, tenantId);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('admin/exceptions')
   findExceptions(@TenantId() tenantId: string) {
-    return this.tenantsService.findExceptions(tenantId);
+    return this.schedulesService.findExceptions(tenantId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -103,7 +107,7 @@ export class TenantsController {
     @Body() dto: CreateExceptionDto,
     @TenantId() tenantId: string,
   ) {
-    return this.tenantsService.createException(dto, tenantId);
+    return this.schedulesService.createException(dto, tenantId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -113,7 +117,7 @@ export class TenantsController {
     @Body() dto: UpdateExceptionDto,
     @TenantId() tenantId: string,
   ) {
-    return this.tenantsService.updateException(id, dto, tenantId);
+    return this.schedulesService.updateException(id, dto, tenantId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -122,7 +126,7 @@ export class TenantsController {
     @Param('id', ParseUUIDPipe) id: string,
     @TenantId() tenantId: string,
   ) {
-    return this.tenantsService.deleteException(id, tenantId);
+    return this.schedulesService.deleteException(id, tenantId);
   }
 
   @UseGuards(JwtAuthGuard)

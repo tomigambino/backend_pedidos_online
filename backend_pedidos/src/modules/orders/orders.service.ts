@@ -20,7 +20,7 @@ import { v4 as uuid } from 'uuid';
 import { Order } from './entities/order.entity';
 import { Delivery } from './entities/delivery.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
-import { TenantsService } from '../tenants/tenants.service';
+import { JornadaService } from '../tenants/jornada.service';
 import { ProductsService } from '../products/products.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
@@ -112,7 +112,7 @@ export class OrdersService {
     private readonly productsService: ProductsService,
     private readonly sseService: OrdersSseService,
     private readonly dataSource: DataSource,
-    private readonly tenantsService: TenantsService,
+    private readonly jornadaService: JornadaService,
     private readonly configService: ConfigService,
   ) {}
 
@@ -154,7 +154,7 @@ export class OrdersService {
         );
       }
 
-      const target = await this.tenantsService.resolveTargetShift(
+      const target = await this.jornadaService.resolveTargetShift(
         tenantId,
         now,
         tenant.minimumDeliveryTime,
@@ -195,7 +195,7 @@ export class OrdersService {
     // estadísticas ubican al pedido en la misma jornada.
     const createdAt = new Date();
     const { operationalDate: jornadaDate } =
-      await this.tenantsService.getCurrentJornadaWindow(tenantId, createdAt);
+      await this.jornadaService.getCurrentJornadaWindow(tenantId, createdAt);
 
     return this.dataSource.transaction(async (manager) => {
       const customer = new Customer();
@@ -490,7 +490,7 @@ export class OrdersService {
     // La jornada es el día operativo completo: [inicio, fin) usando el cierre
     // real de los turnos (con arrastre de medianoche), no la medianoche fija.
     const { startDate, endDate } =
-      await this.tenantsService.getCurrentJornadaWindow(tenantId);
+      await this.jornadaService.getCurrentJornadaWindow(tenantId);
     const inJornada = And(MoreThanOrEqual(startDate), LessThan(endDate));
 
     const [ordersToday, pendingOrders, jornadaOrders] = await Promise.all([
@@ -548,7 +548,7 @@ export class OrdersService {
       // Por createdAt y no por jornadaDate: incluye los pedidos anteriores a la
       // numeración y coincide con las estadísticas.
       const { startDate, endDate } =
-        await this.tenantsService.getCurrentJornadaWindow(tenantId);
+        await this.jornadaService.getCurrentJornadaWindow(tenantId);
       qb.andWhere(
         'order.createdAt >= :jornadaStart AND order.createdAt < :jornadaEnd',
         { jornadaStart: startDate, jornadaEnd: endDate },

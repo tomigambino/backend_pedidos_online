@@ -55,7 +55,7 @@ npm run test:e2e:down   # apaga la base de los e2e y borra sus datos
 - Con `tenant.isOpen = false` no se aceptan pedidos.
 
 ### Horarios
-- **Se trabaja por jornada, no por día calendario.** Abrir el 22/10 a las 22:00 y cerrar el 23/10 a la 01:00 es una sola jornada. Usar `TenantsService.getCurrentJornadaWindow()`.
+- **Se trabaja por jornada, no por día calendario.** Abrir el 22/10 a las 22:00 y cerrar el 23/10 a la 01:00 es una sola jornada. Usar `JornadaService.getCurrentJornadaWindow()`.
 - `closingTime < openingTime` significa que cierra al día siguiente. Si son iguales, se rechaza. No se permiten turnos solapados ni contiguos.
 - `dayOfWeek`: 1 = lunes, 7 = domingo. Un día sin filas está cerrado.
 - Las fechas se resuelven con `Intl.DateTimeFormat` y `America/Argentina/Buenos_Aires`. No usar `getHours()`, `getDay()` ni restar 86.400.000 ms: el servidor corre en UTC.

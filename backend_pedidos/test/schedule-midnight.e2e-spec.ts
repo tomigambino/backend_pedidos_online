@@ -1,7 +1,10 @@
 import { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import * as request from 'supertest';
-import { TenantsService } from '../src/modules/tenants/tenants.service';
+import {
+  arDateTimeToUtc,
+  shiftDateKey,
+} from '../src/modules/tenants/utils/schedule-time.util';
 import {
   closeE2eApp,
   cookieFor,
@@ -100,22 +103,14 @@ afterAll(async () => {
 });
 
 describe('00 · helpers de calendario', () => {
-  type Internals = {
-    shiftDateKey(dateKey: string, deltaDays: number): string;
-    arDateTimeToUtc(dateKey: string, minutesFromMidnight: number): Date;
-  };
-  const internals = () => app.get(TenantsService) as unknown as Internals;
-
   it('shiftDateKey opera en calendario UTC (incluye bisiesto)', () => {
-    const svc = internals();
-    expect(svc.shiftDateKey('2026-03-01', -1)).toBe('2026-02-28');
-    expect(svc.shiftDateKey('2028-03-01', -1)).toBe('2028-02-29');
-    expect(svc.shiftDateKey('2026-12-31', 1)).toBe('2027-01-01');
+    expect(shiftDateKey('2026-03-01', -1)).toBe('2026-02-28');
+    expect(shiftDateKey('2028-03-01', -1)).toBe('2028-02-29');
+    expect(shiftDateKey('2026-12-31', 1)).toBe('2027-01-01');
   });
 
   it('arDateTimeToUtc convierte AR local a UTC', () => {
-    const svc = internals();
-    expect(svc.arDateTimeToUtc('2026-10-16', 1560).toISOString()).toBe(
+    expect(arDateTimeToUtc('2026-10-16', 1560).toISOString()).toBe(
       '2026-10-17T05:00:00.000Z',
     );
   });
