@@ -292,3 +292,29 @@ describe('CU-01 · tarjeta débito no aplica a envío', () => {
       .expect(201);
   });
 });
+
+describe('reglas de la base', () => {
+  it.each([
+    ['order_items', 'quantity = 0', 'CHK_order_items_quantity'],
+    ['order_items', 'price = -1', 'CHK_order_items_price'],
+    ['products', 'price = -1', 'CHK_products_price'],
+    ['orders', 'total = -1', 'CHK_orders_total'],
+    ['deliveries', 'delivery_fee = -1', 'CHK_deliveries_fee'],
+    ['tenants', 'delivery_cost = -1', 'CHK_tenants_delivery_cost'],
+  ])('%s rechaza %s', async (table, change, constraint) => {
+    await resetDb({ isOpen: true });
+    await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(
+        buildOrder({
+          deliveryType: 'ENVIO_DOMICILIO',
+          address: 'Calle Falsa 123',
+        }),
+      )
+      .expect(201);
+
+    await expect(
+      app.get(DataSource).query(`UPDATE ${table} SET ${change}`),
+    ).rejects.toThrow(new RegExp(constraint));
+  });
+});

@@ -1,5 +1,6 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { Check, Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
 
+@Check('CHK_deliveries_fee', '"delivery_fee" >= 0')
 @Entity('deliveries')
 export class Delivery {
   @PrimaryGeneratedColumn('uuid')

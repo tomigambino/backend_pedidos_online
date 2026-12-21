@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -6,6 +7,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
+@Check('CHK_tenants_delivery_cost', '"delivery_cost" >= 0')
 @Entity('tenants')
 export class Tenant {
   @PrimaryGeneratedColumn('uuid')

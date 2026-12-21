@@ -112,17 +112,6 @@ describe('Filtro de pedidos por jornada actual', () => {
     expect(total(await countsOf(local, 'jornada=actual'))).toBe(0);
   });
 
-  it('incluye pedidos anteriores a la numeración', async () => {
-    const local = await seedTurnoNocturno();
-    await app
-      .get(DataSource)
-      .query(`UPDATE orders SET order_number = NULL, jornada_date = NULL`);
-    freezeTime(`2026-10-23T00:30:00${AR}`);
-
-    expect(await listNames(local, 'jornada=actual')).toHaveLength(2);
-    expect(total(await countsOf(local, 'jornada=actual'))).toBe(2);
-  });
-
   it('se combina con estado y búsqueda', async () => {
     const local = await seedTurnoNocturno();
     freezeTime(`2026-10-23T00:30:00${AR}`);

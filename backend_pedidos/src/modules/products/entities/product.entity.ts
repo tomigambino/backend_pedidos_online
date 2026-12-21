@@ -1,4 +1,5 @@
 import {
+  Check,
   Entity,
   PrimaryGeneratedColumn,
   Column,
@@ -12,6 +13,7 @@ import {
 import { Tenant } from '../../tenants/entities/tenant.entity';
 import { Category } from '../../categories/entities/category.entity';
 
+@Check('CHK_products_price', '"price" >= 0')
 @Entity('products')
 export class Product {
   @PrimaryGeneratedColumn('uuid')
@@ -25,6 +27,7 @@ export class Product {
   @JoinColumn({ name: 'tenant_id' })
   tenant: Tenant;
 
+  @Index()
   @Column({ name: 'category_id' })
   categoryId: string;
 

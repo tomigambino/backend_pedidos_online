@@ -293,7 +293,7 @@ export async function seedOrder(
     [customerId, customerName],
   );
   await ds.query(
-    `INSERT INTO orders (id, tenant_id, status, tracking_uuid, total, "paymentMethod",
+    `INSERT INTO orders (id, tenant_id, status, tracking_uuid, total, payment_method,
                          delivery_type, customer_id, jornada_date, order_number)
      VALUES ($1, $2, 'PENDIENTE', $3, $4, 'EFECTIVO', 'RETIRO_LOCAL', $5,
              ${seedJornada('now()')}, ${seedOrderNumber('now()')})`,
@@ -324,7 +324,7 @@ export async function seedOrderAt(
     [customerId, customerName],
   );
   await ds.query(
-    `INSERT INTO orders (id, tenant_id, status, tracking_uuid, total, "paymentMethod",
+    `INSERT INTO orders (id, tenant_id, status, tracking_uuid, total, payment_method,
                          delivery_type, customer_id, created_at, updated_at,
                          jornada_date, order_number)
      VALUES ($1, $2, $3::orders_status_enum, $4, $5, 'EFECTIVO', 'RETIRO_LOCAL', $6, $7, $7,

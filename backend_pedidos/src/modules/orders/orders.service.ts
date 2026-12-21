@@ -25,7 +25,6 @@ import { ProductsService } from '../products/products.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
 import { StatsResponseDto } from './dto/stats-response.dto';
-import { PaginationDto } from '../../common/dto/pagination.dto';
 import { PaginatedResult } from '../../common/interfaces/paginated-result.interface';
 import {
   TERMINAL_STATES,
@@ -90,14 +89,6 @@ function toWhatsappNumber(phone: string): string | null {
     return digits;
   }
   return null;
-}
-
-// Los pedidos anteriores a la numeración no tienen número: se muestran con el
-// código corto de seguimiento. El frontend aplica la misma regla.
-function orderCode(order: Order): string {
-  return order.orderNumber !== null
-    ? String(order.orderNumber)
-    : order.trackingUuid.slice(0, 8).toUpperCase();
 }
 
 @Injectable()
@@ -449,13 +440,13 @@ export class OrdersService {
       hasBankData
     ) {
       return (
-        `¡Hola ${order.customer.name}! Tu pedido #${orderCode(order)} en ${tenantName} está ${statusText}. Para completar el pago por transferencia:\n\n` +
+        `¡Hola ${order.customer.name}! Tu pedido #${order.orderNumber} en ${tenantName} está ${statusText}. Para completar el pago por transferencia:\n\n` +
         `Banco: ${tenant.bank}\nAlias: ${tenant.alias}\nCBU: ${tenant.cbu}\nTitular: ${tenant.accountHolder}\nMonto: $${Number(order.total).toLocaleString('es-AR')}\n\n` +
         `Seguilo en tiempo real acá: ${trackingUrl}${scheduledLine}\nCualquier consulta, quedo a disposición. ¡Gracias por tu compra!`
       );
     }
 
-    return `¡Hola ${order.customer.name}! Tu pedido #${orderCode(order)} en ${tenantName} está ${statusText}. Seguilo en tiempo real acá: ${trackingUrl}.${scheduledLine} Cualquier consulta, quedo a disposición. ¡Gracias por tu compra!`;
+    return `¡Hola ${order.customer.name}! Tu pedido #${order.orderNumber} en ${tenantName} está ${statusText}. Seguilo en tiempo real acá: ${trackingUrl}.${scheduledLine} Cualquier consulta, quedo a disposición. ¡Gracias por tu compra!`;
   }
 
   // Se lee al usarla y no en una constante del módulo: este archivo se importa
@@ -545,8 +536,7 @@ export class OrdersService {
       qb.andWhere('order.createdAt <= :end', { end });
     }
     if (jornada) {
-      // Por createdAt y no por jornadaDate: incluye los pedidos anteriores a la
-      // numeración y coincide con las estadísticas.
+      // Por createdAt y no por jornadaDate, para coincidir con las estadísticas.
       const { startDate, endDate } =
         await this.jornadaService.getCurrentJornadaWindow(tenantId);
       qb.andWhere(

@@ -1,5 +1,7 @@
 import {
+  Check,
   Entity,
+  Index,
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
@@ -8,11 +10,14 @@ import {
 import { Order } from './order.entity';
 import { Product } from '../../products/entities/product.entity';
 
+@Check('CHK_order_items_quantity', '"quantity" > 0')
+@Check('CHK_order_items_price', '"price" >= 0')
 @Entity('order_items')
 export class OrderItem {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  @Index()
   @Column({ name: 'order_id' })
   orderId: string;
 

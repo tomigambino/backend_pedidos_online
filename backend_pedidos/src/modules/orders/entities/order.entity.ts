@@ -1,4 +1,5 @@
 import {
+  Check,
   Entity,
   PrimaryGeneratedColumn,
   Column,
@@ -24,12 +25,14 @@ import { DeliveryType } from '../../../common/enums/delivery-type.enum';
   ['tenantId', 'jornadaDate', 'orderNumber'],
   { unique: true },
 )
+// Así consulta el panel: los pedidos del local en un rango de fechas.
+@Index('IDX_orders_tenant_created_at', ['tenantId', 'createdAt'])
+@Check('CHK_orders_total', '"total" >= 0')
 @Entity('orders')
 export class Order {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Index()
   @Column({ name: 'tenant_id' })
   tenantId: string;
 
@@ -44,13 +47,12 @@ export class Order {
   trackingUuid: string;
 
   // Número visible del pedido (#100, #101, ...). Correlativo por local y jornada.
-  // Solo es null en pedidos anteriores a la numeración: create() siempre lo completa.
-  @Column({ name: 'order_number', type: 'int', nullable: true })
-  orderNumber: number | null;
+  @Column({ name: 'order_number', type: 'int' })
+  orderNumber: number;
 
   // Jornada (YYYY-MM-DD) en la que se creó el pedido. Uso interno: no se expone.
-  @Column({ name: 'jornada_date', type: 'date', nullable: true })
-  jornadaDate: string | null;
+  @Column({ name: 'jornada_date', type: 'date' })
+  jornadaDate: string;
 
   @Column({ name: 'cancellation_reason', type: 'varchar', nullable: true })
   cancellationReason: string | null;
@@ -58,7 +60,7 @@ export class Order {
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   total: number;
 
-  @Column({ type: 'enum', enum: PaymentMethod })
+  @Column({ name: 'payment_method', type: 'enum', enum: PaymentMethod })
   paymentMethod: PaymentMethod;
 
   @Column({ type: 'enum', enum: DeliveryType, name: 'delivery_type' })

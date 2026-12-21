@@ -149,6 +149,17 @@ describe('Número de pedido', () => {
       expect(await createNumber(local)).toBe(101);
     });
 
+    it.each(['order_number', 'jornada_date'])(
+      'la base exige %s en todos los pedidos',
+      async (column) => {
+        const local = await seedLocal('num-a');
+        await createNumber(local);
+        await expect(
+          app.get(DataSource).query(`UPDATE orders SET ${column} = NULL`),
+        ).rejects.toThrow(/null value/);
+      },
+    );
+
     it('la base rechaza un número repetido en la misma jornada', async () => {
       const local = await seedLocal('num-a');
       await createNumber(local);
@@ -299,30 +310,6 @@ describe('Número de pedido', () => {
       expect(res.body.message).toContain('Tu pedido #101 en');
       expect(res.body.message).toContain(`/pedido/${order.body.trackingUuid}`);
       expect(decodeURIComponent(res.body.url)).toContain('#101');
-    });
-
-    it('un pedido viejo sin número usa el código corto y no afecta la numeración', async () => {
-      const local = await seedLocal('num-a');
-      const old = await postOrder(local).expect(201);
-      await app
-        .get(DataSource)
-        .query(
-          `UPDATE orders SET order_number = NULL, jornada_date = NULL WHERE id = $1`,
-          [old.body.id],
-        );
-
-      const track = await request(app.getHttpServer())
-        .get(`/num-a/orders/${old.body.trackingUuid}/track`)
-        .expect(200);
-      expect(track.body.orderNumber).toBeNull();
-      const res = await adminGet(
-        local,
-        `/${old.body.id}/whatsapp-link`,
-      ).expect(200);
-      const code = old.body.trackingUuid.slice(0, 8).toUpperCase();
-      expect(res.body.message).toContain(`Tu pedido #${code} en`);
-
-      expect(await createNumber(local)).toBe(100);
     });
 
     it('el mensaje de transferencia también usa el número', async () => {
