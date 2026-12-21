@@ -1,7 +1,6 @@
-import { IsString, IsNotEmpty } from 'class-validator';
+import { PickType } from '@nestjs/mapped-types';
+import { CreateCustomerDto } from './create-customer.dto';
 
-export class UpdateCustomerPhoneDto {
-  @IsString()
-  @IsNotEmpty()
-  phone: string;
-}
+export class UpdateCustomerPhoneDto extends PickType(CreateCustomerDto, [
+  'phone',
+]) {}

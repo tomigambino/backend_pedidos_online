@@ -249,12 +249,22 @@ describe('whatsapp-link · código de país', () => {
   });
 
   it.each(['2345 6789', '15 2345 6789', '+54 9 11 2345 6'])(
-    'rechaza con 400 un número sin área o incompleto: %s',
+    'no acepta un número sin área o incompleto: %s',
     async (phone) => {
-      const res = await getLink(phone);
+      const created = await request(app.getHttpServer())
+        .post(`/${SLUG}/orders`)
+        .send({ ...buildOrder(), customer: { name: 'Cliente', phone } })
+        .expect(400);
+      expect(String(created.body.message)).toMatch(/código de área/);
 
-      expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/código de área/);
+      const order = await request(app.getHttpServer())
+        .post(`/${SLUG}/orders`)
+        .send(buildOrder())
+        .expect(201);
+      await request(app.getHttpServer())
+        .patch(`/${SLUG}/orders/${order.body.trackingUuid}/customer/phone`)
+        .send({ phone })
+        .expect(400);
     },
   );
 });

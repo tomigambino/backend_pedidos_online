@@ -5,6 +5,7 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
+import { HasAreaCode } from '../utils/phone.util';
 
 export class CreateCustomerDto {
   @IsString()
@@ -22,6 +23,7 @@ export class CreateCustomerDto {
     message:
       'El teléfono debe contener solo números, espacios, +, - o paréntesis (6 a 20 caracteres)',
   })
+  @HasAreaCode()
   phone: string;
 
   @IsString()
