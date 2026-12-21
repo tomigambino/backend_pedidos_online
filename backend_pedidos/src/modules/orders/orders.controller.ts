@@ -14,6 +14,7 @@ import {
 import { Observable } from 'rxjs';
 import { Throttle } from '@nestjs/throttler';
 import { OrdersService } from './orders.service';
+import { OrdersQueryService } from './orders-query.service';
 import { OrdersSseService } from './orders-sse.service';
 import { FindOrdersQueryDto } from './dto/find-orders-query.dto';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
@@ -30,6 +31,7 @@ import { buildTrackingStream } from './utils/tracking-stream.util';
 export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
+    private readonly ordersQuery: OrdersQueryService,
     private readonly sseService: OrdersSseService,
   ) {}
 
@@ -53,7 +55,7 @@ export class OrdersController {
   @Get()
   @UseGuards(JwtAuthGuard)
   findAll(@TenantId() tenantId: string, @Query() query?: FindOrdersQueryDto) {
-    return this.ordersService.findAll(
+    return this.ordersQuery.findAll(
       tenantId,
       query ?? new FindOrdersQueryDto(),
     );
@@ -62,7 +64,7 @@ export class OrdersController {
   @Get('admin/counts')
   @UseGuards(JwtAuthGuard)
   getCounts(@TenantId() tenantId: string, @Query() query: FindOrdersQueryDto) {
-    return this.ordersService.countByStatus(tenantId, query);
+    return this.ordersQuery.countByStatus(tenantId, query);
   }
 
   @Get(':id')
@@ -71,7 +73,7 @@ export class OrdersController {
     @Param('id', ParseUUIDPipe) id: string,
     @TenantId() tenantId: string,
   ) {
-    return this.ordersService.findOne(id, tenantId);
+    return this.ordersQuery.findOne(id, tenantId);
   }
 
   @Patch(':id/status')
@@ -112,13 +114,13 @@ export class OrdersController {
     @Param('uuid', ParseUUIDPipe) uuid: string,
     @TenantId() tenantId: string,
   ) {
-    return this.ordersService.findByTracking(uuid, tenantId);
+    return this.ordersQuery.findByTracking(uuid, tenantId);
   }
 
   @Get('admin/stats')
   @UseGuards(JwtAuthGuard)
   stats(@TenantId() tenantId: string) {
-    return this.ordersService.getStats(tenantId);
+    return this.ordersQuery.getStats(tenantId);
   }
 
   @Get(':id/whatsapp-link')
@@ -148,7 +150,7 @@ export class OrdersController {
   ): Observable<MessageEvent> {
     return buildTrackingStream(async () => {
       const { status, estimatedReadyAt } =
-        await this.ordersService.findByTracking(uuid, tenantId);
+        await this.ordersQuery.findByTracking(uuid, tenantId);
       return { status, estimatedReadyAt };
     }, this.sseService.changes(uuid));
   }

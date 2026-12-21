@@ -5,17 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import {
-  Brackets,
-  DataSource,
-  EntityManager,
-  Repository,
-  SelectQueryBuilder,
-  And,
-  MoreThanOrEqual,
-  LessThan,
-  Not,
-} from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { v4 as uuid } from 'uuid';
 import { Order } from './entities/order.entity';
 import { Delivery } from './entities/delivery.entity';
@@ -25,8 +15,6 @@ import { ProductsService } from '../products/products.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
-import { StatsResponseDto } from './dto/stats-response.dto';
-import { PaginatedResult } from '../../common/interfaces/paginated-result.interface';
 import { VALID_TRANSITIONS } from './constants/order-transitions';
 import { OrderStatus } from '../../common/enums/order-status.enum';
 import { DeliveryType } from '../../common/enums/delivery-type.enum';
@@ -37,28 +25,15 @@ import { OrderStatusHistory } from './entities/order-status-history.entity';
 import { Customer } from './entities/customer.entity';
 import { OrdersSseService } from './orders-sse.service';
 import { computeOrderTotals } from './utils/order-totals.util';
+import { toOrderResponse } from './utils/order-response.util';
 import { toWhatsappNumber } from './utils/phone.util';
-import { FindOrdersQueryDto } from './dto/find-orders-query.dto';
-
-const AR_OFFSET = '-03:00';
+import { buildWhatsappMessage } from './utils/whatsapp-message.util';
 
 // Primer número de pedido de cada jornada. No arranca en 1 para no revelar
 // cuántos pedidos lleva el local.
 const FIRST_ORDER_NUMBER = 100;
 
-// Máximo de la columna int: buscar un número mayor haría fallar la consulta.
-const MAX_ORDER_NUMBER = 2_147_483_647;
-
 const DEFAULT_APP_URL = 'http://localhost:3000';
-
-const STATUS_LABELS: Record<OrderStatus, string> = {
-  [OrderStatus.PENDIENTE]: 'pendiente',
-  [OrderStatus.EN_PREPARACION]: 'en preparación',
-  [OrderStatus.LISTO]: 'listo para retirar',
-  [OrderStatus.ENTREGADO]: 'entregado',
-  [OrderStatus.CANCELADO]: 'cancelado',
-  [OrderStatus.NO_RETIRADO]: 'no retirado',
-};
 
 // Demora habitual del local, en minutos, según cómo se entrega el pedido.
 function delayMinutesFor(tenant: Tenant, deliveryType: DeliveryType): number {
@@ -204,7 +179,7 @@ export class OrdersService {
 
       const saved = await manager.getRepository(Order).save(order);
       await this.recordStatus(manager, saved, panelUserId, createdAt);
-      return this.toResponse(saved);
+      return toOrderResponse(saved);
     });
   }
 
@@ -300,97 +275,6 @@ export class OrdersService {
     });
   }
 
-  async findAll(
-    tenantId: string,
-    query: FindOrdersQueryDto,
-  ): Promise<PaginatedResult<OrderResponseDto>> {
-    const { page = 1, limit = 10, status } = query;
-
-    const qb = this.orderRepo
-      .createQueryBuilder('order')
-      .leftJoinAndSelect('order.customer', 'customer')
-      .leftJoinAndSelect('order.items', 'items')
-      .leftJoinAndSelect('order.delivery', 'delivery')
-      .leftJoinAndSelect('order.adjustments', 'adjustments')
-      .where('order.tenantId = :tenantId', { tenantId });
-
-    if (status) {
-      qb.andWhere('order.status = :status', { status });
-    }
-    await this.applyListFilters(qb, tenantId, query);
-
-    // El id desempata: sin él, dos pedidos del mismo instante podrían repetirse
-    // en una página y faltar en otra.
-    qb.orderBy('order.createdAt', 'DESC')
-      .addOrderBy('order.id', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
-
-    const [orders, total] = await qb.getManyAndCount();
-    return {
-      data: orders.map((o) => this.toResponse(o)),
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
-  }
-
-  async countByStatus(
-    tenantId: string,
-    query: Omit<FindOrdersQueryDto, 'status' | 'page' | 'limit'>,
-  ): Promise<Record<OrderStatus, number>> {
-    const qb = this.orderRepo
-      .createQueryBuilder('order')
-      .leftJoin('order.customer', 'customer')
-      .select('order.status', 'status')
-      .addSelect('COUNT(*)', 'count')
-      .where('order.tenantId = :tenantId', { tenantId });
-
-    await this.applyListFilters(qb, tenantId, query);
-
-    qb.groupBy('order.status');
-
-    const rows = await qb.getRawMany();
-
-    const counts = Object.fromEntries(
-      Object.values(OrderStatus).map((s) => [s, 0]),
-    ) as Record<OrderStatus, number>;
-
-    rows.forEach((r) => {
-      counts[r.status as OrderStatus] = Number(r.count);
-    });
-
-    return counts;
-  }
-
-  async findOne(id: string, tenantId: string): Promise<OrderResponseDto> {
-    const order = await this.findOneOrFail(id, tenantId, {
-      items: true,
-      customer: true,
-      delivery: true,
-      adjustments: true,
-    });
-    return this.toResponse(order);
-  }
-
-  async findByTracking(
-    trackingUuid: string,
-    tenantId: string,
-  ): Promise<OrderResponseDto> {
-    const order = await this.orderRepo.findOne({
-      where: { trackingUuid, tenantId },
-      relations: {
-        items: true,
-        customer: true,
-        delivery: true,
-        adjustments: true,
-      },
-    });
-    if (!order) throw new NotFoundException('Pedido no encontrado');
-    return this.toResponse(order);
-  }
-
   async updateStatus(
     id: string,
     tenantId: string,
@@ -434,7 +318,7 @@ export class OrdersService {
 
     this.sseService.notify(order.trackingUuid);
 
-    return this.toResponse(order);
+    return toOrderResponse(order);
   }
 
   async updateEstimatedTime(
@@ -463,7 +347,7 @@ export class OrdersService {
     });
 
     this.sseService.notify(order.trackingUuid);
-    return this.toResponse(order);
+    return toOrderResponse(order);
   }
 
   // Al desmarcar el pago, por ejemplo si se tocó por error, vuelve a null.
@@ -477,7 +361,7 @@ export class OrdersService {
       locked.paidAt = paid ? (locked.paidAt ?? new Date()) : null;
       return manager.save(locked);
     });
-    return this.toResponse(order);
+    return toOrderResponse(order);
   }
 
   // Trae el pedido completo y lo bloquea hasta el final de la transacción.
@@ -520,39 +404,9 @@ export class OrdersService {
       );
     }
 
-    const message = this.buildWhatsappMessage(order, tenant);
+    const message = buildWhatsappMessage(order, tenant, this.appUrl());
     const encoded = encodeURIComponent(message);
     return { url: `https://wa.me/${phone}?text=${encoded}`, message };
-  }
-
-  private buildWhatsappMessage(order: Order, tenant: Tenant | null): string {
-    const hasBankData = !!(
-      tenant?.cbu &&
-      tenant?.alias &&
-      tenant?.accountHolder &&
-      tenant?.bank
-    );
-    const trackingUrl = `${this.appUrl()}/${tenant?.slug ?? ''}/pedido/${order.trackingUuid}`;
-    const statusText = STATUS_LABELS[order.status] ?? order.status;
-    const tenantName = tenant?.name ?? 'el local';
-    const scheduledLine = order.desiredDeliveryTime
-      ? `\nHorario de ${order.deliveryType === DeliveryType.RETIRO_LOCAL ? 'retiro' : 'entrega'} programado: ${this.formatDesiredDeliveryTime(order.desiredDeliveryTime)}`
-      : '';
-
-    if (
-      tenant &&
-      order.paymentMethod === PaymentMethod.TRANSFERENCIA &&
-      !order.paidAt &&
-      hasBankData
-    ) {
-      return (
-        `¡Hola ${order.customer.name}! Tu pedido #${order.orderNumber} en ${tenantName} está ${statusText}. Para completar el pago por transferencia:\n\n` +
-        `Banco: ${tenant.bank}\nAlias: ${tenant.alias}\nCBU: ${tenant.cbu}\nTitular: ${tenant.accountHolder}\nMonto: $${Number(order.total).toLocaleString('es-AR')}\n\n` +
-        `Seguilo en tiempo real acá: ${trackingUrl}${scheduledLine}\nCualquier consulta, quedo a disposición. ¡Gracias por tu compra!`
-      );
-    }
-
-    return `¡Hola ${order.customer.name}! Tu pedido #${order.orderNumber} en ${tenantName} está ${statusText}. Seguilo en tiempo real acá: ${trackingUrl}.${scheduledLine} Cualquier consulta, quedo a disposición. ¡Gracias por tu compra!`;
   }
 
   // Se lee al usarla y no en una constante del módulo: este archivo se importa
@@ -583,92 +437,6 @@ export class OrdersService {
     return { phone };
   }
 
-  async getStats(tenantId: string): Promise<StatsResponseDto> {
-    // La jornada es el día operativo completo: [inicio, fin) usando el cierre
-    // real de los turnos (con arrastre de medianoche), no la medianoche fija.
-    const { startDate, endDate } =
-      await this.jornadaService.getCurrentJornadaWindow(tenantId);
-    const inJornada = And(MoreThanOrEqual(startDate), LessThan(endDate));
-
-    const [ordersToday, pendingOrders, jornadaOrders] = await Promise.all([
-      this.orderRepo.count({
-        where: { tenantId, createdAt: inJornada },
-      }),
-      this.orderRepo.count({
-        where: {
-          tenantId,
-          status: OrderStatus.PENDIENTE,
-          createdAt: inJornada,
-        },
-      }),
-      this.orderRepo.find({
-        where: {
-          tenantId,
-          createdAt: inJornada,
-          status: Not(OrderStatus.CANCELADO),
-        },
-      }),
-    ]);
-
-    const revenueToday = jornadaOrders.reduce(
-      (sum, o) => sum + Number(o.total),
-      0,
-    );
-
-    return { ordersToday, revenueToday, pendingOrders };
-  }
-
-  // Filtros que comparten la lista y los contadores del panel, para que siempre
-  // cuenten los mismos pedidos.
-  private async applyListFilters(
-    qb: SelectQueryBuilder<Order>,
-    tenantId: string,
-    query: Pick<
-      FindOrdersQueryDto,
-      'search' | 'dateFrom' | 'dateTo' | 'jornada'
-    >,
-  ): Promise<void> {
-    const { search, dateFrom, dateTo, jornada } = query;
-
-    if (search) {
-      this.applySearch(qb, search);
-    }
-    if (dateFrom) {
-      const start = new Date(`${dateFrom}T00:00:00${AR_OFFSET}`);
-      qb.andWhere('order.createdAt >= :start', { start });
-    }
-    if (dateTo) {
-      const end = new Date(`${dateTo}T23:59:59.999${AR_OFFSET}`);
-      qb.andWhere('order.createdAt <= :end', { end });
-    }
-    if (jornada) {
-      // Por createdAt y no por jornadaDate, para coincidir con las estadísticas.
-      const { startDate, endDate } =
-        await this.jornadaService.getCurrentJornadaWindow(tenantId);
-      qb.andWhere(
-        'order.createdAt >= :jornadaStart AND order.createdAt < :jornadaEnd',
-        { jornadaStart: startDate, jornadaEnd: endDate },
-      );
-    }
-  }
-
-  // Busca por nombre del cliente y, si el texto es un número (con o sin #),
-  // también por número de pedido exacto. Los Brackets encierran el OR para que
-  // no se escape del filtro por tenantId.
-  private applySearch(qb: SelectQueryBuilder<Order>, search: string): void {
-    const digits = /^#?(\d+)$/.exec(search.trim())?.[1];
-    const orderNumber = digits ? Number(digits) : null;
-
-    qb.andWhere(
-      new Brackets((where) => {
-        where.where('customer.name ILIKE :search', { search: `%${search}%` });
-        if (orderNumber !== null && orderNumber <= MAX_ORDER_NUMBER) {
-          where.orWhere('order.orderNumber = :orderNumber', { orderNumber });
-        }
-      }),
-    );
-  }
-
   private async findOneOrFail(
     id: string,
     tenantId: string,
@@ -680,68 +448,5 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('Pedido no encontrado');
     return order;
-  }
-
-  private toResponse(order: Order): OrderResponseDto {
-    return {
-      id: order.id,
-      tenantId: order.tenantId,
-      status: order.status,
-      trackingUuid: order.trackingUuid,
-      orderNumber: order.orderNumber,
-      origin: order.origin,
-      cancellationReason: order.cancellationReason ?? null,
-      subtotal: Number(order.subtotal),
-      adjustments: (order.adjustments ?? []).map((adjustment) => ({
-        reason: adjustment.reason,
-        amount: Number(adjustment.amount),
-      })),
-      total: Number(order.total),
-      paymentMethod: order.paymentMethod,
-      paidAt: order.paidAt ?? null,
-      cashAmount: order.cashAmount != null ? Number(order.cashAmount) : null,
-      deliveryType: order.deliveryType,
-      notes: order.notes ?? null,
-      desiredDeliveryTime: order.desiredDeliveryTime ?? null,
-      estimatedReadyAt: order.estimatedReadyAt ?? null,
-      customer: {
-        id: order.customer?.id,
-        name: order.customer?.name,
-        phone: order.customer.phone,
-        address: order.customer?.address ?? null,
-      },
-      delivery: order.delivery
-        ? {
-            id: order.delivery.id,
-            address: order.delivery.address,
-            notes: order.delivery.notes ?? null,
-            deliveryFee:
-              order.delivery.deliveryFee !== null
-                ? Number(order.delivery.deliveryFee)
-                : null,
-          }
-        : null,
-      items: (order.items ?? []).map((item) => ({
-        id: item.id,
-        productId: item.productId,
-        name: item.name,
-        price: Number(item.price),
-        quantity: item.quantity,
-      })),
-      createdAt: order.createdAt,
-      updatedAt: order.updatedAt,
-    };
-  }
-
-  private formatDesiredDeliveryTime(date: Date): string {
-    return new Intl.DateTimeFormat('es-AR', {
-      timeZone: 'America/Argentina/Buenos_Aires',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(date);
   }
 }
