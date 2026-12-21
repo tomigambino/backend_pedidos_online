@@ -169,6 +169,25 @@ describe('Pago', () => {
     expect(undone.body.paidAt).toBeNull();
   });
 
+  it('el mensaje de WhatsApp pide la transferencia solo mientras falta pagar', async () => {
+    await query(
+      `UPDATE tenants SET cbu = '1', alias = 'a.b', account_holder = 'T', bank = 'B' WHERE slug = $1`,
+      [SLUG],
+    );
+    const { body } = await postOrder({ paymentMethod: 'TRANSFERENCIA' }).expect(201);
+    const message = async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/${SLUG}/orders/${body.id}/whatsapp-link`)
+        .set('Cookie', cookie)
+        .expect(200);
+      return res.body.message as string;
+    };
+
+    expect(await message()).toContain('completar el pago');
+    await adminPatch(`${body.id}/payment`, { paid: true }).expect(200);
+    expect(await message()).not.toContain('completar el pago');
+  });
+
   it('exige sesión y no toca pedidos de otro local', async () => {
     const { body } = await postOrder().expect(201);
     await request(app.getHttpServer())

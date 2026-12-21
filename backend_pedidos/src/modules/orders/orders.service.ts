@@ -542,6 +542,7 @@ export class OrdersService {
     if (
       tenant &&
       order.paymentMethod === PaymentMethod.TRANSFERENCIA &&
+      !order.paidAt &&
       hasBankData
     ) {
       return (
