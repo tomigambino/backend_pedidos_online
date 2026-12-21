@@ -28,7 +28,8 @@ classDiagram
         +string address
         +bool delivery_cost_enabled
         +decimal delivery_cost
-        +int minimum_delivery_time
+        +int pickup_delay_minutes
+        +int delivery_delay_minutes
         +timestamp created_at
         +timestamp updated_at
 
@@ -44,18 +45,23 @@ classDiagram
         +string email UK
         +string password
         +enum role
+        +bool is_active
+        +int token_version
         +timestamp created_at
         +timestamp updated_at
         +Tenant tenant
 
         +login()
         +register()
+        +logout()
+        +logoutAll()
     }
 
     class Category {
         +uuid id
         +uuid tenant_id FK
         +string name
+        +int position
         +bool is_active
         +timestamp created_at
         +timestamp updated_at
@@ -77,6 +83,7 @@ classDiagram
         +string description
         +decimal price
         +string image_url
+        +int position
         +bool is_active
         +timestamp created_at
         +timestamp updated_at
@@ -101,17 +108,23 @@ classDiagram
         +string tracking_uuid UK
         +int order_number
         +date jornada_date
+        +enum origin
         +string cancellation_reason
+        +decimal subtotal
         +decimal total
         +enum payment_method
+        +timestamp paid_at
+        +decimal cash_amount
         +enum delivery_type
         +string notes
         +timestamp desired_delivery_time
+        +timestamp estimated_ready_at
         +timestamp created_at
         +timestamp updated_at
         +Tenant tenant
         +Customer customer
         +OrderItem items
+        +OrderAdjustment adjustments
         +Delivery delivery
 
         +createOrder()
@@ -138,6 +151,24 @@ classDiagram
         +int quantity
         +Order order
         +Product product
+    }
+
+    class OrderAdjustment {
+        +uuid id
+        +uuid order_id FK
+        +string reason
+        +decimal amount
+        +Order order
+    }
+
+    class OrderStatusHistory {
+        +uuid id
+        +uuid order_id FK
+        +enum status
+        +uuid user_id FK
+        +timestamp created_at
+        +Order order
+        +User user
     }
 
     class Customer {
@@ -182,6 +213,9 @@ classDiagram
     Order --> "1" Tenant
     Order --> "1..*" OrderItem
     OrderItem --> "0..1" Product
+    Order --> "0..*" OrderAdjustment
+    OrderStatusHistory --> "1" Order
+    OrderStatusHistory --> "0..1" User
 
     Order --> "1" Customer
     Order --> "0..1" Delivery
@@ -223,7 +257,8 @@ erDiagram
         string address
         bool delivery_cost_enabled
         decimal delivery_cost
-        int minimum_delivery_time
+        int pickup_delay_minutes
+        int delivery_delay_minutes
         timestamp created_at
         timestamp updated_at
     }
@@ -233,6 +268,8 @@ erDiagram
         string email UK
         string password
         enum role
+        bool is_active
+        int token_version
         timestamp created_at
         timestamp updated_at
         uuid tenant_id FK
@@ -241,6 +278,7 @@ erDiagram
     Category {
         uuid id PK
         string name
+        int position
         bool is_active
         timestamp created_at
         timestamp updated_at
@@ -254,6 +292,7 @@ erDiagram
         string description
         decimal price
         string image_url
+        int position
         bool is_active
         timestamp created_at
         timestamp updated_at
@@ -268,12 +307,17 @@ erDiagram
         string tracking_uuid UK
         int order_number
         date jornada_date
+        enum origin
         string cancellation_reason
+        decimal subtotal
         decimal total
         enum payment_method
+        timestamp paid_at
+        decimal cash_amount
         enum delivery_type
         string notes
         timestamp desired_delivery_time
+        timestamp estimated_ready_at
         timestamp created_at
         timestamp updated_at
         uuid tenant_id FK
@@ -295,6 +339,21 @@ erDiagram
         int quantity
         uuid order_id FK
         uuid product_id FK
+    }
+
+    OrderAdjustment {
+        uuid id PK
+        string reason
+        decimal amount
+        uuid order_id FK
+    }
+
+    OrderStatusHistory {
+        uuid id PK
+        enum status
+        timestamp created_at
+        uuid order_id FK
+        uuid user_id FK
     }
 
     Customer {
@@ -333,14 +392,17 @@ erDiagram
     Tenant ||--o{ AvailabilityException : "has"
     Category ||--o{ Product : "contains"
     Order ||--|{ OrderItem : "comprises"
+    Order ||--o{ OrderAdjustment : "adjusted_by"
+    Order ||--|{ OrderStatusHistory : "logs"
+    User |o--o{ OrderStatusHistory : "changes"
     Product ||--o{ OrderItem : "ordered_in"
     Customer ||--o{ Order : "places"
     Order ||--o| Delivery : "requires"
 ```
 
-> **Nombres reales de tabla:** `tenants`, `users`, `categories`, `products`, `orders`, `order_items`, `customers`, `deliveries`, `regular_schedules`, `availability_exceptions`.
+> **Nombres reales de tabla:** `tenants`, `users`, `categories`, `products`, `orders`, `order_items`, `order_adjustments`, `order_status_history`, `customers`, `deliveries`, `regular_schedules`, `availability_exceptions`.
 > **Soft delete:** solo `products` y `categories` tienen `deleted_at`. `users` **no** tiene `deleted_at`.
-> **Enums:** `orders.status` → `OrderStatus`; `orders.payment_method` → `PaymentMethod`; `orders.delivery_type` → `DeliveryType`; `users.role` → `UserRole`.
+> **Enums:** `orders.status` → `OrderStatus`; `orders.payment_method` → `PaymentMethod`; `orders.delivery_type` → `DeliveryType`; `orders.origin` → `OrderOrigin`; `users.role` → `UserRole`.
 > `OrderItem`, `Customer` y `Delivery` **no** tienen `tenant_id`: se aíslan vía `orders.tenant_id`.
 
 ---
@@ -416,21 +478,23 @@ stateDiagram-v2
 | Iniciar sesión | Login con email y contraseña, recibe JWT con `userId` y `tenantId` |
 | Registrarse | Registra negocio + usuario owner; el resto de la configuración se completa luego |
 | Consultar perfil | `GET /auth/me` devuelve `email`, `tenantSlug`, `tenantName` |
-| Cerrar sesión | Descartar el JWT en el cliente (no hay endpoint de revocación) |
+| Cerrar sesión | `POST /auth/logout` en este dispositivo, `POST /auth/logout-all` en todos |
 
 **Pedidos**
 
 | Caso de uso | Endpoints |
 |---|---|
-| Consultar pedidos recibidos | Lista paginada con polling cada 20s |
+| Consultar pedidos recibidos | Lista paginada. El panel consulta cada 15 s si hay pedidos nuevos y avisa con sonido |
 | Filtrar y contar pedidos | `GET /:tenant/orders` acepta `status`, `search`, `dateFrom`, `dateTo`, `page`, `limit` |
 | Ver contadores por estado | `GET /:tenant/orders/admin/counts` |
-| Registrar pedido manual | `POST /:tenant/orders` (el mismo del checkout), desde "Crear pedido" en el panel |
+| Registrar pedido manual | `POST /:tenant/orders/admin`, desde "Crear pedido" en el panel |
 | Confirmar pedido | `PENDIENTE` → `EN_PREPARACION` |
 | Completar preparación | `EN_PREPARACION` → `LISTO` |
 | Entregar pedido | `LISTO` → `ENTREGADO` |
 | Marcar como no retirado | `LISTO` → `NO_RETIRADO` |
 | Cancelar pedido | `PENDIENTE` o `EN_PREPARACION` → `CANCELADO` |
+| Marcar como cobrado | `PATCH /:tenant/orders/:id/payment` |
+| Ajustar la hora estimada | `PATCH /:tenant/orders/:id/estimated-time` |
 | Consultar detalle de pedido | `GET /:tenant/orders/:id` |
 | Notificar cliente por WhatsApp | Genera link pre-armado al cambiar estado |
 
@@ -456,6 +520,7 @@ stateDiagram-v2
 | Eliminar categoría | Soft delete de la categoría |
 | Activar categoría | `PATCH /:tenant/categories/:id/activate` |
 | Ocultar categoría | `PATCH /:tenant/categories/:id/hide` |
+| Ordenar el menú | `PATCH /:tenant/categories/admin/order` y `PATCH /:tenant/products/admin/order` |
 
 **Configuración del negocio**
 
@@ -470,4 +535,5 @@ stateDiagram-v2
 | Gestionar horario semanal | `GET/POST /:tenant/admin/schedule`, `PATCH/DELETE /:tenant/admin/schedule/:id` |
 | Gestionar excepciones de fecha | `GET/POST /:tenant/admin/exceptions`, `PATCH/DELETE /:tenant/admin/exceptions/:id` |
 | Configurar costo de envío | `deliveryCostEnabled` + `deliveryCost` (se copia a `Delivery.deliveryFee` al crear el pedido) |
+| Configurar demoras | `pickupDelayMinutes` + `deliveryDelayMinutes` |
 | Consultar estadísticas básicas | `GET /:tenant/orders/admin/stats` — resumen del día: pedidos, facturado, pendientes |

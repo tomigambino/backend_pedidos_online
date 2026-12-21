@@ -105,7 +105,7 @@ return this.dataSource.transaction(async (manager) => {
 
   // order.orderNumber sale de nextOrderNumber(), que bloquea la fila del tenant
   const saved = await manager.getRepository(Order).save(order);
-  return this.toResponse(saved);
+  return toOrderResponse(saved);
 });
 ```
 
@@ -182,7 +182,7 @@ export class OrderItemResponseDto {
   id: string;
   productId: string | null;
   name: string;      // ← del OrderItem (snapshot)
-  price: number;     // ← del OrderItem (snapshot), con Number() en toResponse()
+  price: number;     // ← del OrderItem (snapshot), con Number() en toOrderResponse()
   quantity: number;
 }
 ```

@@ -103,7 +103,7 @@ export class OrdersService {
       this.sseService.close(order.trackingUuid);
     }
 
-    return this.toResponse(order);
+    return toOrderResponse(order);
   }
 }
 ```

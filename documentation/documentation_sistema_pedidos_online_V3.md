@@ -66,7 +66,7 @@ Cada módulo de negocio tiene su controlador, su servicio y sus carpetas `dto/` 
 - **Base de datos:** PostgreSQL
 - **Autenticación:** JWT (JSON Web Tokens)
 - **Notificaciones:** WhatsApp
-- **Tiempo Real:** SSE para clientes y polling cada 20 segundos para pedidos entrantes
+- **Tiempo Real:** SSE para clientes y consulta cada 15 segundos para avisar de los pedidos nuevos
 - **Almacenamiento de imágenes:** Cloudinary (plan gratuito para MVP)
 
 ### Elección de Cloudinary
@@ -112,6 +112,7 @@ Para el **apartado de información privada** de la administración de negocios, 
 2. El backend valida las credenciales y devuelve un JWT que incluye el `userId` y el `tenantId`
 3. El token se entrega en una **cookie HttpOnly** (`access_token`) y también puede enviarse en el header `Authorization: Bearer <token>`
 4. Todas las requests siguientes se autentican con ese token, y el backend usa el `tenantId` del token para filtrar los datos
+5. En cada request se comprueba que el usuario siga activo y que la sesión no se haya cerrado. El dueño puede salir de un dispositivo o de todos a la vez
 
 > **⚠️ Regla de seguridad crítica:** En ningún caso el backend acepta un `tenant_id` enviado manualmente en el body o parámetros de la request para operaciones protegidas. El token es la única fuente válida.
 >
@@ -166,8 +167,10 @@ Es la parte que ve el cliente final al entrar a `tuapp.com/donpepe`. No requiere
 - Nombre (obligatorio)
 - Tipo de entrega: retiro en local o envío a domicilio (obligatorio)
 - Dirección (obligatorio solo si elige envío a domicilio)
-- Teléfono (**obligatorio** — se usa para el contacto por WhatsApp)
+- Teléfono con código de área (**obligatorio** — se usa para el contacto por WhatsApp)
 - Método de pago: efectivo, transferencia o **tarjeta de débito** (obligatorio)
+- Con cuánto paga, si es en efectivo (opcional, para llevarle el vuelto)
+- Horario: lo antes posible o uno dentro del turno
 
 > **Aclaración sobre el costo del envío:** Si el dueño tiene activado el costo de envío fijo, el checkout lo suma al total y lo muestra desglosado: `Subtotal: $X + Envío: $Y = Total: $Z`. Si el dueño tiene el costo de envío desactivado, se muestra el subtotal con el siguiente aviso: *"El costo de envío no está incluido en este total y se coordina directamente con el local."*
 
@@ -183,11 +186,11 @@ Accesible desde `/admin` (ruta global, **sin slug ni subdominio**). Requiere log
 
 **Dashboard:** Resumen del día (pedidos recibidos, total facturado, pedidos pendientes).
 
-**Pedidos:** Lista de pedidos con actualización automática por polling cada 20 segundos. Muestra estado de cada pedido (visualizables en la Máquina de Estados). El dueño puede cambiar el estado de cada pedido.
+**Pedidos:** Lista de pedidos con actualización automática. Un pedido nuevo suena y muestra una notificación en cualquier pantalla del panel, aunque la pestaña esté tapada. Muestra estado de cada pedido (visualizables en la Máquina de Estados). El dueño puede cambiar el estado de cada pedido, marcarlo como cobrado y ajustar la hora estimada.
 
-**Menú / Productos:** CRUD completo de categorías y productos. Puede subir fotos, definir precios y ocultar productos temporalmente (por ejemplo, si se terminó un ingrediente).
+**Menú / Productos:** CRUD completo de categorías y productos. Puede subir fotos, definir precios y ocultar productos temporalmente (por ejemplo, si se terminó un ingrediente) y elegir el orden en que se muestran.
 
-**Configuración del negocio:** Nombre, logo, colores, banner, WhatsApp de contacto, horarios de atención, dirección, datos bancarios y configuración de costo de envío.
+**Configuración del negocio:** Nombre, logo, colores, banner, WhatsApp de contacto, horarios de atención, dirección, datos bancarios, costo de envío, demora de retiros y envíos, y código QR del menú para imprimir.
 
 ---
 
@@ -248,7 +251,7 @@ reason:         'Apertura especial por fecha especial'
 
 #### ⚠️ Estado abierto/cerrado: toggle manual (`Tenant.is_open`)
 
-**Para el toggle `is_open` el sistema NO calcula automáticamente si el local está abierto.** Ninguna lógica deriva `is_open` del horario semanal ni de las excepciones. Sin embargo, los **turnos efectivos** sí se usan desde la Propuesta A para dos cosas: validar `desiredDeliveryTime` en `POST /:tenant/orders` y calcular la **jornada** de `GET /:tenant/orders/admin/stats`.
+**Para el toggle `is_open` el sistema NO calcula automáticamente si el local está abierto.** Ninguna lógica deriva `is_open` del horario semanal ni de las excepciones. Sin embargo, los **turnos efectivos** sí se usan para dos cosas: validar el horario de cada pedido (programado o "lo antes posible") y calcular la **jornada** de `GET /:tenant/orders/admin/stats`.
 
 El campo `tenants.is_open` (default `true`) es un **toggle manual** que el dueño activa o desactiva desde el panel. Cuando está en `false`, el sitio sigue online y el menú se puede ver, pero el backend rechaza los pedidos con un `400`. El frontend muestra un aviso en el menú, el carrito y el checkout, y deshabilita agregar productos, continuar y enviar el pedido. El rechazo incluye los pedidos programados.
 
@@ -257,7 +260,7 @@ El campo `tenants.is_open` (default `true`) es un **toggle manual** que el dueñ
 #### Turnos efectivos, turno objetivo y jornada
 
 - **Turno efectivo:** cada turno pertenece al día en que empieza. Para cada fecha, una `AvailabilityException` reemplaza a los `RegularSchedule` de ese día (si es `is_open = false`, no hay turnos ese día). Una excepción de cerrado solo afecta a los turnos que *empiezan* ese día: no corta un turno que arrastra desde el día anterior.
-- **Turno objetivo (`desiredDeliveryTime`):** el backend toma "ahora" en TZ AR y arma los turnos efectivos de ayer y de hoy, ordenados por inicio. El objetivo es el primero cuyo `maxOrderTime` todavía no pasó (si estamos dentro de un turno, ese; si estamos entre turnos, el que viene). El `desiredDeliveryTime` debe caer dentro de ese turno y ser ≥ `now + tenant.minimumDeliveryTime`. No se puede pedir para un turno posterior aunque exista. Como el objetivo puede cruzar medianoche, el desired puede ser de fecha calendario siguiente (ej. viernes 22:00 → desired sábado 01:00).
+- **Turno objetivo (`desiredDeliveryTime`):** el backend toma "ahora" en TZ AR y arma los turnos efectivos de ayer y de hoy, ordenados por inicio. El objetivo es el primero en el que todavía se puede pedir (si estamos dentro de un turno, ese; si estamos entre turnos, el que viene). Se puede pedir hasta la hora máxima del turno o, si no tiene, hasta el cierre menos la demora. El `desiredDeliveryTime` puede ir hasta el cierre y debe ser ≥ ahora más la demora. Con cierre 23:30 y 45 minutos de demora, se pide hasta las 22:45 y se programa hasta las 23:30. No se puede pedir para un turno posterior aunque exista. Como el objetivo puede cruzar medianoche, el desired puede ser de fecha calendario siguiente (ej. viernes 22:00 → desired sábado 01:00).
 - **Jornada (estadísticas):** la jornada de una fecha `D` es la ventana `[inicio(D), fin(D))`, donde `inicio(D)` es el cierre real del turno de `D-1` que cruza medianoche (o `00:00` de `D` si no arrastra) y `fin(D)` es el cierre real del último turno de `D` que cruza medianoche (o `00:00` de `D+1`). `ordersToday`, `revenueToday` y `pendingOrders` se calculan sobre la jornada actual. Sin turnos configurados, es el día calendario.
 
 Todas las conversiones de fecha/hora usan `Intl.DateTimeFormat` con `timeZone: 'America/Argentina/Buenos_Aires'` (nunca `Date.getHours()`/`getDay()` ni restar 86.400.000 ms).
@@ -376,9 +379,15 @@ El carrito también vive en `localStorage`, bajo la clave `cart_{tenantSlug}`: c
 
 ---
 
+### Demora estimada
+
+El local carga dos demoras habituales, una para retiros (`pickup_delay_minutes`) y otra para envíos (`delivery_delay_minutes`). El cliente las ve en el menú y en el checkout. Al confirmar un pedido, el dueño puede ajustar la demora y el pedido queda con una hora estimada (`estimated_ready_at`), que el cliente ve en el seguimiento. Después puede sumarle o restarle minutos. Los pedidos programados no tienen hora estimada: vale la que eligió el cliente.
+
+---
+
 ### Notificaciones en Tiempo Real para el Dueño
 
-**Decisión para el MVP:** el panel del dueño realiza **polling cada 20 segundos** a la API para verificar si hay pedidos nuevos o cambios de estado. Es la solución más simple y suficiente para la escala del MVP.
+**Decisión para el MVP:** el panel del dueño consulta la API **cada 15 segundos** desde todas sus pantallas y avisa con sonido y una notificación del navegador. Hace falta tener el panel abierto y el dispositivo encendido. Es la solución más simple y suficiente para la escala del MVP.
 
 En versiones futuras, según la carga real del sistema, se evaluará migrar el **panel del dueño** a **WebSockets** o **Server-Sent Events (SSE)** para lograr notificaciones verdaderamente en tiempo real con menor overhead.
 
@@ -399,7 +408,7 @@ Se eligió SSE por sobre polling o WebSockets por las siguientes razones:
 **El flujo es el siguiente:**
 
 1. El cliente abre la página de seguimiento y el frontend establece una conexión SSE con el backend.
-2. El backend mantiene la conexión abierta y emite un evento cada vez que el estado del pedido cambia.
+2. El backend mantiene la conexión abierta y emite un evento cada vez que cambia el estado o la hora estimada del pedido. Si la conexión se corta, la página se reconecta sola.
 3. El frontend recibe el evento y actualiza el stepper visual sin recargar la página.
 4. Cuando el pedido llega a un estado final (`Entregado`, `Cancelado` o `No retirado`) la conexión se cierra automáticamente.
 
@@ -475,7 +484,8 @@ GET /:tenant/availability
   "isOpen": true,
   "deliveryCostEnabled": true,
   "deliveryCost": 500.00,
-  "minimumDeliveryTime": 30,
+  "pickupDelayMinutes": 20,
+  "deliveryDelayMinutes": 45,
   "schedule": {
     "regular": [
       { "id": "uuid", "dayOfWeek": 1, "openingTime": "11:00", "closingTime": "23:00" },
@@ -531,15 +541,11 @@ El dueño puede cargar sus datos bancarios desde el panel de administración en 
 
 En el checkout el cliente selecciona su método de pago preferido: efectivo, transferencia o tarjeta de débito. Si elige **transferencia**, la pantalla del checkout muestra los datos bancarios del negocio (CBU, alias, banco y titular) para que pueda realizar el pago por su cuenta desde su banco.
 
-#### ⚠️ Verificación del pago: NO IMPLEMENTADA
+#### Verificación del pago
 
-La **verificación del pago es manual y no está implementada como acción ni estado en el sistema**:
+La verificación es manual: el dueño revisa su cuenta o recibe el efectivo y toca "Marcar cobrado" en el pedido. Se guarda la fecha en `orders.paid_at` y se puede deshacer. Cobrar no cambia el estado del pedido, y cambiar el estado no lo marca como cobrado.
 
-- No existe ningún campo de estado de pago en la entidad `Order` (el enum `PaymentMethod` solo registra el método elegido, no si fue pagado).
-- No existe ninguna acción en el panel del dueño para marcar un pedido como "pago verificado" / "pago pendiente".
-- La verificación hoy es una gestión **fuera del sistema**: el dueño revisa su banco/cuenta por su cuenta y luego avanza el estado del pedido manualmente con los botones normales (`Confirmar pedido`, etc.).
-
-> **Pendiente (ver `PENDING.md`):** estado de pago + acción de verificación manual en el panel del dueño.
+En los pedidos en efectivo, el cliente puede indicar con cuánto paga (`orders.cash_amount`) y el panel muestra el vuelto.
 
 ---
 
@@ -558,7 +564,6 @@ IP (`req.ip`) en una ventana de 60 s:
 | `POST /auth/register` | 5 / 60 s |
 | `POST /auth/login` | 10 / 60 s |
 | `POST /:tenant/orders` (crear pedido) | 10 / 60 s |
-| `GET /:tenant/orders/:uuid/track` | 30 / 60 s |
 | `PATCH /:tenant/orders/:uuid/customer/phone` | 3 / 60 s |
 
 > **Requisito de despliegue:** el contador depende de `X-Forwarded-For`. En producción nginx debe
@@ -569,6 +574,7 @@ IP (`req.ip`) en una ventana de 60 s:
 **Cookie de sesión**
 
 - `access_token` es una cookie **HttpOnly** (7 días, `SameSite=Lax`, `Secure` solo en producción). Al ser HttpOnly, no es accesible desde JavaScript del navegador.
+- El token lleva la versión de sesión del usuario (`users.token_version`). "Cerrar sesión en todos los dispositivos" la aumenta y deja sin efecto los tokens anteriores. Un usuario con `is_active = false` tampoco puede operar.
 
 **CORS**
 
@@ -681,28 +687,36 @@ tenants                  → negocios registrados
                            (id, slug, name, logo, banner, primary_color, secondary_color,
                             description, whatsapp, address, is_open, cbu, alias,
                             account_holder, bank, delivery_cost_enabled, delivery_cost,
-                            minimum_delivery_time,
+                            pickup_delay_minutes, delivery_delay_minutes,
                             created_at, updated_at)
 
 users                    → dueños de negocios
-                           (id, tenant_id, email, password, role, created_at, updated_at)
+                           (id, tenant_id, email, password, role, is_active, token_version,
+                            created_at, updated_at)
 
 categories               → categorías del menú
-                           (id, tenant_id, name, is_active, created_at, updated_at, deleted_at)
+                           (id, tenant_id, name, position, is_active, created_at, updated_at, deleted_at)
 
 products                 → productos
                            (id, tenant_id, category_id, name, description, price,
-                            image_url, is_active, created_at, updated_at, deleted_at)
+                            image_url, position, is_active, created_at, updated_at, deleted_at)
 
 orders                   → pedidos
                            (id, tenant_id, customer_id, delivery_id, status (ENUM),
-                            tracking_uuid, cancellation_reason, total, payment_method (ENUM),
+                            tracking_uuid, origin (ENUM), cancellation_reason, subtotal, total,
+                            payment_method (ENUM), paid_at, cash_amount,
                             delivery_type (ENUM), notes, desired_delivery_time,
-                            order_number, jornada_date,
+                            estimated_ready_at, order_number, jornada_date,
                             created_at, updated_at)
 
 order_items              → detalle del pedido
                            (id, order_id, product_id, name, quantity, price)
+
+order_adjustments        → recargos y descuentos de un pedido
+                           (id, order_id, reason, amount)
+
+order_status_history     → estados por los que pasó un pedido y quién lo cambió
+                           (id, order_id, status, user_id, created_at)
 
 customers                → snapshot de datos del comprador al momento del pedido
                            (id, name, phone, address)
@@ -721,9 +735,11 @@ availability_exceptions  → cierres/aperturas excepcionales
 
 ### Notas del modelo
 
-- **`orders.order_number`** es el número visible del pedido y **`orders.jornada_date`** es la jornada en la que se creó. La combinación de local, jornada y número es única. Los dos son `null` en los pedidos anteriores a la numeración.
+- **`orders.order_number`** es el número visible del pedido y **`orders.jornada_date`** es la jornada en la que se creó. La combinación de local, jornada y número es única. Los dos son obligatorios.
 - **`store_pickup` no existe.** El campo real es `orders.delivery_type` (ENUM `DeliveryType`), que define retiro en local vs. envío a domicilio.
-- **`payment_method`** (ENUM `PaymentMethod`) está en `orders` y registra el método de pago elegido. No es un estado de pago.
+- **`payment_method`** (ENUM `PaymentMethod`) está en `orders` y registra el método de pago elegido. Que esté cobrado lo dice `paid_at`.
+- **`orders.total`** es `subtotal` más el envío más la suma de `order_adjustments`. Todavía no hay una pantalla que cargue recargos o descuentos.
+- **`order_status_history`** guarda también el estado inicial. `user_id` es `null` cuando el pedido lo hizo el cliente. Por ahora no se muestra en el panel.
 - **`updated_at`** existe en `tenants`, `users`, `categories`, `products`, `orders` y `availability_exceptions`.
 - **`is_active`** está tanto en `categories` como en `products` y controla la visibilidad en el menú público.
 - **`tenants.whatsapp`** es el número de contacto del negocio, usado por los links pre-armados de WhatsApp.
@@ -747,11 +763,11 @@ availability_exceptions  → cierres/aperturas excepcionales
 
 | Clase | Atributos clave | Métodos |
 |-------|----------------|---------|
-| **Tenant** | id (UUID), slug, name, logo, banner, primary_color, secondary_color, description, whatsapp, address, is_open, cbu, alias, account_holder, bank, delivery_cost_enabled, delivery_cost, minimum_delivery_time | — |
+| **Tenant** | id (UUID), slug, name, logo, banner, primary_color, secondary_color, description, whatsapp, address, is_open, cbu, alias, account_holder, bank, delivery_cost_enabled, delivery_cost, pickup_delay_minutes, delivery_delay_minutes | — |
 | **User** | id (UUID), tenant_id, email, password, role | login(), register() |
 | **Category** | id (UUID), tenant_id, name, is_active, deleted_at | createCategory(), updateCategory(), deleteCategory(), activateCategory(), hideCategory() |
 | **Product** | id (UUID), tenant_id, category_id, name, description, price, image_url, is_active, deleted_at | createProduct(), updateProduct(), deleteProduct(), activateProduct(), hideProduct(), removeImage() |
-| **Order** | id (UUID), tenant_id, customer_id, delivery_id, status, tracking_uuid, cancellation_reason, total, payment_method, delivery_type, notes, desired_delivery_time, order_number, jornada_date | createOrder(), confirmOrder(), readyOrder(), deliverOrder(), markAsNotPickedUp(), cancelOrder() |
+| **Order** | id (UUID), tenant_id, customer_id, delivery_id, status, tracking_uuid, cancellation_reason, origin, subtotal, total, payment_method, paid_at, cash_amount, delivery_type, notes, desired_delivery_time, estimated_ready_at, order_number, jornada_date | createOrder(), confirmOrder(), readyOrder(), deliverOrder(), markAsNotPickedUp(), cancelOrder() |
 | **OrderItem** | id (UUID), order_id, product_id, name, quantity, price | — |
 | **Customer** | id (UUID), name, phone, address | updatePhone() |
 | **Delivery** | id (UUID), address, notes, delivery_fee | — |
@@ -767,7 +783,6 @@ El detalle y la priorización de cada ítem están en [`ROADMAP.md`](./ROADMAP.m
 ### A) Antes de desplegar
 
 - Impresión térmica automática
-- Código QR en Configuración para imprimir como cartel de mostrador
 - Cupones de descuento
 - Apartado de estadísticas con reportes en tabla filtrables por fecha, estado y cliente
 - Métodos de pago con recargos/descuentos automáticos por método

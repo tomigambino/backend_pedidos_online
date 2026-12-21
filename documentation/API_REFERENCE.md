@@ -56,7 +56,7 @@ Rate limit: **5 req/min**
 }
 ```
 
-> El JWT tiene una vigencia de 7 días e incluye `userId` y `tenantId` en el payload. No se
+> El JWT tiene una vigencia de 7 días e incluye `userId`, `tenantId` y `tokenVersion` en el payload. No se
 > devuelve en el body: se guarda solo en una cookie HttpOnly `access_token`, con las mismas
 > opciones que `login` (`httpOnly: true`, `sameSite: 'lax'`, `secure` en producción).
 
@@ -89,6 +89,19 @@ Rate limit: **10 req/min**
 
 ---
 
+### `POST /auth/logout` 🔓
+
+Cierra la sesión en este dispositivo: borra la cookie `access_token`. Responde `204`. **No requiere `:tenant`.**
+
+---
+
+### `POST /auth/logout-all` 🔒
+
+Cierra la sesión en todos los dispositivos del usuario, incluido este. Aumenta `users.token_version`, que
+viaja dentro del JWT, así que los tokens anteriores dejan de valer en el momento. Responde `204`. **No requiere `:tenant`.**
+
+---
+
 ### `GET /auth/me` 🔒
 
 Devuelve la identidad del usuario autenticado. **No requiere `:tenant`.**
@@ -108,7 +121,7 @@ Devuelve la identidad del usuario autenticado. **No requiere `:tenant`.**
 
 ### `GET /:tenant/categories` 🔓
 
-Lista **solo categorías activas** (paginadas, ordenadas por nombre ASC).  
+Lista **solo categorías activas** (paginadas, en el orden que eligió el local y, a igual posición, por nombre).  
 **No requiere JWT.**
 
 | Query | Tipo | Default |
@@ -165,6 +178,18 @@ Requiere JWT.
 > `productCount` cuenta los productos **activos e inactivos** de la categoría, pero **excluye los
 > soft-deleted** (`deleted_at IS NULL`). Sin filtro por `isActive` de la categoría.
 > Este listado sí incluye las categorías ocultas, por lo que `total` y `data` son consistentes.
+
+---
+
+### `PATCH /:tenant/categories/admin/order` 🔒
+
+Guarda el orden en que se muestran las categorías.
+
+```json
+{ "ids": ["uuid-de-la-primera", "uuid-de-la-segunda"] }
+```
+
+**Respuesta:** `204 No Content`.
 
 ---
 
@@ -285,9 +310,16 @@ Lista **solo productos activos de categorías activas** (paginados).
 
 Lista **todos los productos** del tenant, incluyendo los inactivos (`isActive: false`)
 pero **excluyendo los soft-deleted** (`deleted_at IS NULL`, filtro automático de TypeORM).
-Ordenados por `name` ASC.
+Ordenados por la posición que eligió el local y, a igual posición, por `name`.
 
 > **Atención:** Esta ruta debe declararse **antes** de `GET /:tenant/products/:id` para evitar conflictos.
+
+---
+
+### `PATCH /:tenant/products/admin/order` 🔒
+
+Guarda el orden en que se muestran los productos. Mismo body y respuesta que
+`PATCH /:tenant/categories/admin/order`. El panel lo usa con los productos de una categoría.
 
 ---
 
@@ -399,6 +431,7 @@ Crea un pedido. **No requiere JWT.**
   "address": "Calle Falsa 123",
   "notes": "Sin cebolla, por favor",
   "deliveryNotes": "Dejar en recepción",
+  "cashAmount": 20000,
   "desiredDeliveryTime": "2026-10-05T20:30:00-03:00"
 }
 ```
@@ -409,37 +442,42 @@ Crea un pedido. **No requiere JWT.**
 | `items[].productId` | string (UUID) | sí | producto visible del tenant: activo, no borrado y con su categoría activa y no borrada |
 | `items[].quantity` | integer (≥1) | sí | |
 | `customer.name` | string | sí | ≤120, solo letras, espacios y apóstrofes (`/^[a-zA-ZÀ-ÿñÑ\s']{2,}$/`) |
-| `customer.phone` | string | sí | 6–20 chars, solo números, espacios, `+`, `-`, `()` (`/^[0-9+\-\s()]{6,20}$/`) |
+| `customer.phone` | string | sí | 6–20 chars, solo números, espacios, `+`, `-`, `()`. Tiene que incluir el código de área |
 | `customer.address` | string | no | ≤200 |
 | `paymentMethod` | `EFECTIVO` / `TRANSFERENCIA` / `TARJETA_DEBITO` | sí | |
 | `deliveryType` | `RETIRO_LOCAL` / `ENVIO_DOMICILIO` | sí | |
 | `address` | string | solo si `deliveryType: ENVIO_DOMICILIO` | ≤200, debe contener al menos una letra |
 | `notes` | string | no | ≤300 — nota general del pedido |
 | `deliveryNotes` | string | no | ≤300 — solo para `ENVIO_DOMICILIO` |
-| `desiredDeliveryTime` | string (ISO 8601) | no | debe incluir fecha, hora y offset; debe caer dentro del **turno objetivo** y ser ≥ `now + minimumDeliveryTime` |
+| `cashAmount` | number (2 decimales) | no | con cuánto paga; solo con `EFECTIVO` y no puede ser menor al total |
+| `desiredDeliveryTime` | string (ISO 8601) | no | debe incluir fecha, hora y offset; debe caer dentro del **turno objetivo** y ser ≥ ahora más la demora. Sin este campo, el pedido es "lo antes posible" |
 
 **Reglas de negocio:**
 - No se permite pagar con `TARJETA_DEBITO` en envíos a domicilio (error 400).
 - Si `deliveryType = ENVIO_DOMICILIO`, se crea un `Delivery` con `deliveryFee` = `tenant.deliveryCost`
   si `deliveryCostEnabled` está activo; si no, `deliveryFee = null`.
+- **Demora:** `pickupDelayMinutes` para retiro y `deliveryDelayMinutes` para envío.
+- **Lo antes posible** (sin `desiredDeliveryTime`): el local tiene que estar abierto y dentro de un turno en el que
+  todavía se pueda pedir. Si no, `400` con `El local está fuera de su horario de atención`.
 - `desiredDeliveryTime` es opcional. Si se envía, debe ser un ISO 8601 completo (`YYYY-MM-DDTHH:mm:ss±HH:mm`).
   El backend toma "ahora" en TZ AR, arma los **turnos efectivos** de ayer y de hoy (para cada día, una
   `availability_exception` reemplaza a los `regular_schedules` de ese día; una excepción de cerrado solo
   afecta a los turnos que *empiezan* ese día y no corta un turno que arrastra desde ayer) y determina el
-  **turno objetivo**: el primero por inicio cuyo `maxOrderTime` todavía no pasó (si estamos dentro de un
+  **turno objetivo**: el primero por inicio en el que todavía se puede pedir (hasta `maxOrderTime` o, si no
+  tiene, hasta el cierre menos la demora) (si estamos dentro de un
   turno, ese; si estamos entre turnos, el que viene).
-- El desired debe caer **dentro de ese turno** (`≥ target.startDate` y `≤ target.maxOrderDate`, cierre
-  inclusivo) y ser `≥ now + tenant.minimumDeliveryTime`. No se puede pedir para un turno posterior aunque
+- El desired debe caer **dentro de ese turno** (desde la apertura y hasta el cierre, inclusive) y ser `≥` ahora más la demora.
+  Ejemplo: con cierre 23:30 y 45 minutos de demora se puede pedir hasta las 22:45, y elegir hasta las 23:30. No se puede pedir para un turno posterior aunque
   exista: ej. a las 13:00 con turnos 12:00-15:00 y 20:00-23:30, no se puede pedir para las 21:00.
 - El desired puede caer en una **fecha calendario distinta** a la de "ahora" siempre que pertenezca al turno
   objetivo que cruza medianoche (ej. viernes 22:00 → desired sábado 01:00 con turno viernes 20:00-02:00).
 - Errores de validación (`400 Bad Request`):
   - `desiredDeliveryTime inválido` — ISO no parseable.
-  - `El horario deseado debe ser al menos <minimumDeliveryTime> minutos después de ahora`.
+  - `El horario deseado debe ser al menos <demora> minutos después de ahora`.
   - `El local está cerrado ese día` — no hay turno objetivo.
-  - `El horario deseado debe estar entre <openingTime> y <maxOrderTime>` — fuera del turno objetivo.
-- El `total` se calcula **server-side** como `Σ (price × quantity)` usando el precio actual de cada
-  producto (snapshot en `order_items`). **El `total` NO incluye el `deliveryFee`.
+  - `El horario deseado debe estar entre <openingTime> y <closingTime>` — fuera del turno objetivo.
+- El `subtotal` se calcula **server-side** como `Σ (price × quantity)` usando el precio actual de cada
+  producto (snapshot en `order_items`). `total = subtotal + deliveryFee + adjustments`.
 - Cada `productId` se valida en `ProductsService.findOneForOrder()` con **el mismo filtro de visibilidad
   que el catálogo público** (`GET /:tenant/products`, INNER JOIN a `categories`): debe pertenecer al tenant,
   estar `isActive = true`, no estar soft-deleted, y su categoría debe estar `is_active = true` y sin
@@ -450,6 +488,14 @@ Crea un pedido. **No requiere JWT.**
   no se crea.
 
 **Respuesta:** `201 Created` — `OrderResponseDto` (ver [Modelos](#orderresponsedto)).
+
+---
+
+### `POST /:tenant/orders/admin` 🔒
+
+Crea un pedido desde el panel (mostrador, teléfono). Mismo body y mismas reglas que la ruta pública, con tres
+diferencias: no tiene límite de pedidos por minuto, el pedido queda con `origin: "PANEL"` y "lo antes posible"
+se acepta fuera del turno. Con el local cerrado (`isOpen = false`) también se rechaza.
 
 ---
 
@@ -538,7 +584,7 @@ Actualiza el estado de un pedido siguiendo la máquina de estados.
 ```json
 {
   "status": "EN_PREPARACION",
-  "cancellationReason": "Cliente solicitó cancelación"
+  "estimatedMinutes": 45
 }
 ```
 
@@ -546,6 +592,7 @@ Actualiza el estado de un pedido siguiendo la máquina de estados.
 |-------|------|-----------|
 | `status` | `OrderStatus` | sí |
 | `cancellationReason` | string (≤255) | no — solo se guarda si `status = CANCELADO`; en cualquier otro estado se fuerza a `null` |
+| `estimatedMinutes` | integer (1–600) | no — demora prometida al confirmar (`EN_PREPARACION`). Si falta, se usa la habitual del local. No se usa en pedidos programados |
 
 > Ver [máquina de estados](#máquina-de-estados-pedidos) para transiciones válidas. Una transición no
 > permitida devuelve `400` con el mensaje `Transición inválida: <actual> → <destino>`.
@@ -555,10 +602,34 @@ Actualiza el estado de un pedido siguiendo la máquina de estados.
 
 ---
 
+### `PATCH /:tenant/orders/:id/estimated-time` 🔒
+
+Suma o resta minutos a la hora estimada de un pedido confirmado. El cliente lo ve en el momento.
+
+```json
+{ "addMinutes": 10 }
+```
+
+`addMinutes`: entero entre -600 y 600. **Respuesta:** `OrderResponseDto` actualizado.
+
+---
+
+### `PATCH /:tenant/orders/:id/payment` 🔒
+
+Marca el pedido como cobrado (`paidAt` = ahora) o deshace la marca (`paidAt = null`).
+
+```json
+{ "paid": true }
+```
+
+**Respuesta:** `OrderResponseDto` actualizado.
+
+---
+
 ### `GET /:tenant/orders/:uuid/track` 🔓
 
-Consulta pública de un pedido por `trackingUuid` (sin JWT).  
-Rate limit: **30 req/min**
+Consulta pública de un pedido por `trackingUuid` (sin JWT). No tiene límite propio: la página la pide el
+servidor de Next, así que todos los clientes llegan con la misma IP.
 
 **Respuesta:** `OrderResponseDto`
 
@@ -578,7 +649,7 @@ Genera un enlace de WhatsApp con el resumen del pedido para notificar al cliente
 
 > Devuelve tanto el `url` como el `message` (enlace armado y texto sin codificar).
 > El enlace de seguimiento usa la variable `APP_URL` del backend, que debe ser la dirección pública del frontend.
-> Si el pedido es `TRANSFERENCIA` y el tenant tiene cargados `cbu`, `alias`, `accountHolder` y `bank`,
+> Si el pedido es `TRANSFERENCIA`, no está cobrado y el tenant tiene cargados `cbu`, `alias`, `accountHolder` y `bank`,
 > el mensaje incluye además los datos bancarios y el monto a pagar.
 > El teléfono se normaliza al formato de wa.me: a los números argentinos se les agrega `549` y se les
 > quita el `0` y el `15`. Los extranjeros se respetan como vienen.
@@ -591,7 +662,7 @@ Genera un enlace de WhatsApp con el resumen del pedido para notificar al cliente
 Actualiza el teléfono del cliente asociado a un pedido (público, por trackingUuid).  
 Rate limit: **3 req/min**
 
-> ⚠️ El `phone` se guarda **sin validación de formato**: el DTO solo comprueba que sea string.
+> El `phone` tiene las mismas reglas que al crear el pedido, incluido el código de área.
 > Como el endpoint es público, cualquiera con el `trackingUuid` puede modificar el teléfono.
 
 **Body:**
@@ -609,13 +680,16 @@ Rate limit: **3 req/min**
 ### `SSE /:tenant/orders/:uuid/status-stream` 🔓
 
 Server-Sent Events para seguir cambios de estado en tiempo real.  
-Se conecta por `trackingUuid` (público). Emite el estado actual como `string` en cada evento.  
+Se conecta por `trackingUuid` (público). Al conectarse, y en cada cambio, emite un JSON con el
+estado y la hora estimada. Cada 25 s manda un evento `ping` para que la conexión no se corte.  
 Se cierra automáticamente al alcanzar un estado terminal (`ENTREGADO`, `CANCELADO`, `NO_RETIRADO`).
 
 **Ejemplo de conexión (cliente):**
 ```js
 const evtSource = new EventSource('/mi-tienda/orders/aaa-bbb-ccc/status-stream');
-evtSource.onmessage = (event) => console.log('Nuevo estado:', event.data);
+evtSource.onmessage = (event) => {
+  const { status, estimatedReadyAt } = JSON.parse(event.data);
+};
 ```
 
 ---
@@ -624,7 +698,8 @@ evtSource.onmessage = (event) => console.log('Nuevo estado:', event.data);
 
 ### `GET /:tenant/availability` 🔓
 
-Obtiene configuración pública del tenant (nombre, logo, colores, horarios, etc.).
+Obtiene la configuración pública del tenant (nombre, logo, colores, horarios, demoras, etc.). Incluye los datos
+bancarios, porque el checkout los muestra al elegir transferencia.
 
 **Respuesta:**
 ```json
@@ -640,7 +715,12 @@ Obtiene configuración pública del tenant (nombre, logo, colores, horarios, etc
   "isOpen": true,
   "deliveryCostEnabled": true,
   "deliveryCost": 500,
-  "minimumDeliveryTime": 30,
+  "pickupDelayMinutes": 20,
+  "deliveryDelayMinutes": 45,
+  "cbu": "0110599520000001234567",
+  "alias": "mi.tienda",
+  "accountHolder": "Mi Tienda SA",
+  "bank": "Banco Nación",
   "schedule": {
     "regular": [
       { "id": "uuid", "dayOfWeek": 1, "openingTime": "09:00", "closingTime": "18:00" }
@@ -682,11 +762,12 @@ Actualiza la configuración del tenant.
 | `isOpen` | boolean | no | |
 | `deliveryCostEnabled` | boolean | no | |
 | `deliveryCost` | number (≥0) | no | |
-| `minimumDeliveryTime` | integer (≥0) | no | minutos de preparación/envío mínimos |
+| `pickupDelayMinutes` | integer (0–600) | no | demora habitual de los retiros |
+| `deliveryDelayMinutes` | integer (0–600) | no | demora habitual de los envíos |
 | `logo` | file | no | imagen subida a Cloudinary (max 1) |
 | `banner` | file | no | imagen subida a Cloudinary (max 1) |
 
-**Respuesta:** tenant actualizado (entera).
+**Respuesta:** `TenantConfigResponseDto`, igual que `GET /:tenant/availability`.
 
 ---
 
@@ -695,7 +776,7 @@ Actualiza la configuración del tenant.
 Elimina el logo del tenant (Cloudinary) y setea `logo = null`.
 Idempotente: si no hay logo, no falla.
 
-**Respuesta:** `200 OK` — tenant actualizado.
+**Respuesta:** `200 OK` — `TenantConfigResponseDto`.
 
 ---
 
@@ -704,7 +785,7 @@ Idempotente: si no hay logo, no falla.
 Elimina el banner del tenant (Cloudinary) y setea `banner = null`.
 Idempotente: si no hay banner, no falla.
 
-**Respuesta:** `200 OK` — tenant actualizado.
+**Respuesta:** `200 OK` — `TenantConfigResponseDto`.
 
 ### Horarios (Schedule)
 
@@ -723,7 +804,7 @@ Crea un horario regular.
 | `dayOfWeek` | number | 1 (lunes) – 7 (domingo), entero |
 | `openingTime` | string | `HH:MM` (`/^\d{2}:\d{2}$/`) |
 | `closingTime` | string | `HH:MM` (`/^\d{2}:\d{2}$/`) |
-| `maxOrderTime` | string (`HH:mm` o `HH:mm:ss`), opcional | hora tope del día para programar entregas; si se omite, default = `closingTime - tenant.minimumDeliveryTime` |
+| `maxOrderTime` | string (`HH:mm` o `HH:mm:ss`), opcional | hora hasta la que se puede pedir; si se omite, es el cierre menos la demora |
 
 **Convención de cruce de medianoche:** si `closingTime < openingTime`, el turno cierra al **día siguiente**
 (ej. `20:00`–`02:00`). Si `closingTime == openingTime` → **400 Bad Request**. La respuesta agrega
@@ -768,7 +849,7 @@ Crea una excepción.
 | `isOpen` | boolean | sí | |
 | `openingTime` | string (HH:MM) | sí si `isOpen: true` | |
 | `closingTime` | string (HH:MM) | sí si `isOpen: true` | |
-| `maxOrderTime` | string (HH:MM) | no | hora tope para entregas ese día; si se omite, queda `null` y se calcula como `closingTime - tenant.minimumDeliveryTime` |
+| `maxOrderTime` | string (HH:MM) | no | hora hasta la que se puede pedir ese día; si se omite, es el cierre menos la demora |
 | `reason` | string | no | |
 
 Si `isOpen: true`, se requieren `openingTime` y `closingTime`; `maxOrderTime` es opcional. Si `isOpen: false`, los tres
@@ -847,12 +928,18 @@ Hello World!
   "status": "PENDIENTE",
   "trackingUuid": "uuid",
   "orderNumber": 101,
+  "origin": "WEB",
   "cancellationReason": null,
-  "total": 3000,
+  "subtotal": 3000,
+  "adjustments": [],
+  "total": 3500,
   "paymentMethod": "EFECTIVO",
-  "deliveryType": "RETIRO_LOCAL",
+  "paidAt": null,
+  "cashAmount": 5000,
+  "deliveryType": "ENVIO_DOMICILIO",
   "notes": null,
-  "desiredDeliveryTime": "2026-10-05T20:30:00.000Z",
+  "desiredDeliveryTime": null,
+  "estimatedReadyAt": "2026-10-05T20:30:00.000Z",
   "customer": {
     "id": "uuid",
     "name": "Juan Pérez",
@@ -883,8 +970,12 @@ Hello World!
 > creación, aunque el pedido esté programado para otra): arranca en `100` y vuelve a `100` en cada jornada.
 > Se puede repetir entre jornadas y entre locales, así que no identifica al pedido: para eso están `id` y
 > `trackingUuid`. Ninguna ruta pública permite buscar por número.
-> Es `null` en los pedidos anteriores a la numeración: ahí se muestran los primeros 8 caracteres de
-> `trackingUuid` en mayúsculas.
+
+> - `origin`: `WEB` si lo hizo el cliente, `PANEL` si lo cargó el local.
+> - `adjustments`: recargos y descuentos, `{ "reason": "...", "amount": -500 }`. Por ahora ninguna pantalla los carga, así que viene vacío.
+> - `paidAt`: cuándo marcó el local que cobró. `null` si todavía no.
+> - `cashAmount`: con cuánto paga el cliente en efectivo.
+> - `estimatedReadyAt`: hora prometida. Se fija al confirmar; es `null` hasta entonces y en los pedidos programados.
 
 > `delivery` es `null` cuando `deliveryType = RETIRO_LOCAL`.
 
@@ -972,6 +1063,12 @@ Hello World!
   "isOpen": true,
   "deliveryCostEnabled": false,
   "deliveryCost": null,
+  "pickupDelayMinutes": 0,
+  "deliveryDelayMinutes": 0,
+  "cbu": null,
+  "alias": null,
+  "accountHolder": null,
+  "bank": null,
   "schedule": {
     "regular": [ /* RegularScheduleResponseDto[] */ ],
     "exceptions": [ /* ExceptionResponseDto[] */ ]
@@ -1002,7 +1099,7 @@ PENDIENTE ──────────► EN_PREPARACION ──► LISTO ─�
      │                      │                │
      │                      │                └──► NO_RETIRADO (terminal)
      │                      │
-     └──► CANCELADO (terminal) ◄──────────────┘
+     └──► CANCELADO (terminal) ◄
 ```
 
 **Estados terminales:** `ENTREGADO`, `CANCELADO`, `NO_RETIRADO`  
@@ -1048,7 +1145,6 @@ Algunas rutas la sobreescriben con `@Throttle`, que es más restrictivo:
 | `POST /auth/register` | 5 req/min | `@Throttle({ default: { limit: 5, ttl: 60000 } })` |
 | `POST /auth/login` | 10 req/min | `@Throttle({ default: { limit: 10, ttl: 60000 } })` |
 | `POST /:tenant/orders` | 10 req/min | `@Throttle({ default: { limit: 10, ttl: 60000 } })` en `orders.controller.ts:35` |
-| `GET /:tenant/orders/:uuid/track` | 30 req/min | `@Throttle({ default: { limit: 30, ttl: 60000 } })` |
 | `PATCH /:tenant/orders/:uuid/customer/phone` | 3 req/min | `@Throttle({ default: { limit: 3, ttl: 60000 } })` |
 
 El resto de las rutas **no** tienen límite propio: responden al `ThrottlerGuard` global con
@@ -1100,13 +1196,13 @@ en inglés (`"File too large"`), mientras que el rechazo por MIME trae el detall
 
 ## Consideraciones Generales
 
-- **Multi-tenant:** Todas las rutas incluyen `:tenant` (slug) en la URL, que el middleware resuelve al `tenantId` correspondiente. **Excepciones:** `GET /`, `POST /auth/register`, `POST /auth/login` y `GET /auth/me` (autenticación no está scoped a un tenant).
+- **Multi-tenant:** Todas las rutas incluyen `:tenant` (slug) en la URL, que el middleware resuelve al `tenantId` correspondiente. **Excepciones:** `GET /`, `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/logout-all` y `GET /auth/me` (autenticación no está scoped a un tenant).
 - **Autenticación:** Las rutas marcadas con 🔒 requieren un JWT. El token se puede enviar vía header `Authorization: Bearer <token>` **o** como cookie HttpOnly `access_token` (la estrategia JWT busca en ambas). Se obtiene de `POST /auth/login` o `POST /auth/register` (ambos setean la cookie `access_token`; el token no viene en el body). El guard no valida que el `tenantId` del token coincida con el `:tenant` de la URL: el aislamiento depende del `where tenantId = ...` de cada consulta.
-- **Rate limiting:** global **100000 req/60s**, con límites más estrictos en 5 rutas (incluido `POST /:tenant/orders`, 10 req/min). Todos cuentan por IP (`req.ip`). Ver [Rate limiting](#rate-limiting).
-- **Rutas inexistentes:** ⚠️ `GET /:tenant/menu` aparece en la lista `forRoutes` del `TenantMiddleware` en `app.module.ts`, pero **ningún controller lo expone**. El menú público se compone con `GET /:tenant/categories` + `GET /:tenant/products`. No documente `/menu`.
+- **Rate limiting:** global **100000 req/60s**, con límites más estrictos en 4 rutas (incluido `POST /:tenant/orders`, 10 req/min). Todos cuentan por IP (`req.ip`). Ver [Rate limiting](#rate-limiting).
+- **Menú público:** se arma con `GET /:tenant/categories` + `GET /:tenant/products`. No existe `/menu`.
 - **CORS:** `origin` configurable vía `CORS_ORIGIN` (default `*`), `credentials: true`, métodos `GET/POST/PATCH/DELETE`.
 - **Seguridad:** Helmet aplicado globalmente para headers de seguridad HTTP.
 - **Validación:** `ValidationPipe` global con `transform: true`, `whitelist: true`, `forbidNonWhitelisted: true`. Todos los bodies se transforman y validan automáticamente. Los `:id` / `:uuid` usan `ParseUUIDPipe`.
-- **Códigos de respuesta en borrados:** los handlers que retornan `void` responden `200 OK` con cuerpo vacío. Ningún endpoint declara `@HttpCode(204)`.
+- **Códigos de respuesta en borrados:** los handlers que retornan `void` responden `200 OK` con cuerpo vacío. Devuelven `204` solo las rutas para ordenar el menú y las de cerrar sesión.
 - **Subida de imágenes:** Productos, logo y banner se suben a Cloudinary (`pedilo/<tenantSlug>/products/` y `pedilo/<tenantSlug>/branding/`). Los endpoints de productos (`POST`, `PATCH`) y tenant (`PATCH`) aceptan `multipart/form-data` con **5 MB por archivo** y MIME restringido a `image/jpeg`/`image/png`/`image/webp` (`413` por tamaño, `400` por MIME). Ver [Límites de subida](#límites-de-subida-de-imágenes).
 - **Soft delete e isActive:** Categorías y productos usan soft delete (`deleted_at`), que TypeORM excluye automáticamente de las consultas de repositorio. Además, `isActive` oculta de forma independiente. El listado público de productos oculta los de categoría oculta/borrada; el listado público de categorías solo muestra las activas.

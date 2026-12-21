@@ -40,7 +40,7 @@ npm run test:e2e:down   # apaga la base de los e2e y borra sus datos
 ## Reglas de negocio
 
 ### Aislamiento entre locales
-- Todas las rutas llevan `/:tenant`, salvo `GET /`, `POST /auth/register`, `POST /auth/login` y `GET /auth/me`.
+- Todas las rutas llevan `/:tenant`, salvo `GET /`, `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/logout-all` y `GET /auth/me`.
 - Rutas públicas: el `tenantId` sale del slug, por `TenantMiddleware`. Una ruta pública nueva hay que registrarla en `app.module.ts`.
 - Rutas privadas: llevan `JwtAuthGuard` y el `tenantId` sale solo del JWT.
 - Se obtiene siempre con `@TenantId()`. Nunca se acepta en body, query params ni headers.
@@ -49,10 +49,12 @@ npm run test:e2e:down   # apaga la base de los e2e y borra sus datos
 ### Pedidos
 - Transiciones: `PENDIENTE → EN_PREPARACION → LISTO → ENTREGADO`. Se cancela solo desde `PENDIENTE` o `EN_PREPARACION`. `NO_RETIRADO` sale solo de `LISTO`.
 - `ENTREGADO`, `CANCELADO` y `NO_RETIRADO` son terminales. Al llegar a uno se cierra el SSE.
-- **Total = productos + envío.** Se calcula en el servidor y nunca se acepta un precio del cliente.
+- **Total = productos + envío + ajustes.** Se calcula en el servidor y nunca se acepta un precio del cliente.
 - El nombre y el precio del producto, y el costo de envío, se copian al crear el pedido. Un pedido histórico no lee el producto ni el tenant en vivo.
-- **Número de pedido** (`orderNumber`): correlativo por local, empieza en 100 y se reinicia en cada jornada. Es `null` en los pedidos anteriores a la numeración.
-- Con `tenant.isOpen = false` no se aceptan pedidos.
+- **Número de pedido** (`orderNumber`): correlativo por local, empieza en 100 y se reinicia en cada jornada.
+- Con `tenant.isOpen = false` no se aceptan pedidos. Sin horario elegido, el cliente solo puede pedir dentro del turno.
+- **Demora:** una para retiro y otra para envío. Se puede pedir hasta el cierre menos la demora, y programar hasta el cierre.
+- Las lecturas de pedidos están en `OrdersQueryService` y lo que los modifica, en `OrdersService`.
 
 ### Horarios
 - **Se trabaja por jornada, no por día calendario.** Abrir el 22/10 a las 22:00 y cerrar el 23/10 a la 01:00 es una sola jornada. Usar `JornadaService.getCurrentJornadaWindow()`.
@@ -67,7 +69,7 @@ npm run test:e2e:down   # apaga la base de los e2e y borra sus datos
 ## Convenciones de código
 
 - Estructura: `src/modules/<modulo>/{entities,dto,*.controller.ts,*.service.ts,*.module.ts}`. Sin lógica de dominio en `common/` ni en `core/`.
-- `Customer`, `Delivery` y `OrderItem` viven dentro de `orders/`; los horarios y las excepciones, dentro de `tenants/`.
+- `Customer`, `Delivery`, `OrderItem`, `OrderAdjustment` y `OrderStatusHistory` viven dentro de `orders/`; los horarios y las excepciones, dentro de `tenants/`.
 - Código, campos y endpoints en inglés. Los valores de los enums de pedidos, pagos y entrega, en español (`EN_PREPARACION`, `EFECTIVO`).
 - Todos los DTO de entrada validan con `class-validator`.
 - Las variables de entorno se leen con `ConfigService` al usarlas. Una constante de módulo se evalúa antes de que cargue el `.env`.

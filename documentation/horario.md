@@ -6,6 +6,14 @@
 > `desiredDeliveryTime` y estadísticas por **jornada** (día operativo completo). Las
 > secciones que describen "hoy" son el análisis previo a ese cambio.
 >
+> **Reglas vigentes que cambiaron después de este análisis:**
+> - `minimumDeliveryTime` ya no existe. Hay dos demoras: `pickupDelayMinutes` (retiro) y `deliveryDelayMinutes` (envío).
+> - `maxOrderTime` es la hora hasta la que se puede **pedir**. Si falta, es el cierre menos la demora.
+> - El horario programado puede ir hasta el **cierre**. Con cierre 23:30 y 45 minutos de demora, se pide hasta las
+>   22:45 y se programa hasta las 23:30.
+> - Un pedido "lo antes posible" se acepta solo dentro del turno. Los que carga el local desde el panel no tienen ese límite.
+> - El código está en `schedules.service.ts` (carga y solapes) y `jornada.service.ts` (turno objetivo y jornada).
+>
 > Contexto: app de pedidos online. El dueño configura horarios de atención; el cliente
 > elige un `desiredDeliveryTime` (horario de entrega/retiro) que debe caer dentro de un
 > turno válido.
