@@ -250,7 +250,7 @@ reason:         'Apertura especial por fecha especial'
 
 **Para el toggle `is_open` el sistema NO calcula automáticamente si el local está abierto.** Ninguna lógica deriva `is_open` del horario semanal ni de las excepciones. Sin embargo, los **turnos efectivos** sí se usan desde la Propuesta A para dos cosas: validar `desiredDeliveryTime` en `POST /:tenant/orders` y calcular la **jornada** de `GET /:tenant/orders/admin/stats`.
 
-El campo `tenants.is_open` (default `true`) es un **toggle manual** que el dueño activa o desactiva desde el panel. Cuando está en `false`, el sitio sigue online y el menú se puede ver, pero el backend rechaza los pedidos con un `400`. El frontend todavía no deshabilita el carrito: el cliente recién ve el error al confirmar (ver `PENDING.md`).
+El campo `tenants.is_open` (default `true`) es un **toggle manual** que el dueño activa o desactiva desde el panel. Cuando está en `false`, el sitio sigue online y el menú se puede ver, pero el backend rechaza los pedidos con un `400`. El frontend muestra un aviso en el menú, el carrito y el checkout, y deshabilita agregar productos, continuar y enviar el pedido. El rechazo incluye los pedidos programados.
 
 > **Pendiente (ver `PENDING.md`):** el badge automático de "abierto ahora" a partir de horarios/excepciones (para habilitar/deshabilitar el carrito sin intervención manual) sigue sin implementarse.
 
@@ -633,7 +633,8 @@ IP (`req.ip`) en una ventana de 60 s:
 
 1. El dueño activa el modo "Cerrado" desde el panel (`PATCH /:tenant/admin/tenants` con `isOpen: false`)
 2. Los clientes que entren al sitio siguen viendo el menú
-3. El backend rechaza los pedidos nuevos (el carrito todavía no se deshabilita en el frontend, ver `PENDING.md`)
+3. El sitio avisa que el local está cerrado y no deja agregar productos, continuar al checkout ni enviar el pedido. El carrito guardado se conserva y se puede editar
+4. El backend rechaza los pedidos nuevos, también los programados. Si el local cierra con el checkout abierto, el cliente ve ese rechazo y no pierde el carrito
 
 > El cierre es un **toggle manual** sobre `tenants.is_open`. No se deriva automáticamente del horario semanal ni de las excepciones de fecha.
 
