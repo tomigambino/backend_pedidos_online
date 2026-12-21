@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import { TenantsService } from '../src/modules/tenants/tenants.service';
 import {
@@ -339,6 +340,28 @@ describe('04 · resolución del turno objetivo y desired', () => {
     resetThrottle(app);
     freezeTime(`2026-12-25T00:30:00${AR}`);
     await postOrder('mid-04f', productId, `2026-12-25T01:15:00${AR}`).expect(201);
+  });
+
+  it('excepción abierta 20:00-02:00 sin maxOrderTime aplica el fallback de 30 min', async () => {
+    const { tenantId, productId } = await seedBase('mid-b1', 30);
+    await seedException(app, tenantId, '2026-12-24', true, '20:00', '02:00');
+
+    const persisted = await app.get(DataSource).query(
+      `SELECT max_order_time FROM availability_exceptions WHERE tenant_id = $1 AND date = $2`,
+      [tenantId, '2026-12-24'],
+    );
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0].max_order_time).toBeNull();
+
+    freezeTime(`2026-12-24T22:00:00${AR}`);
+
+    await postOrder('mid-b1', productId, `2026-12-25T01:30:00${AR}`).expect(201);
+
+    await postOrder('mid-b1', productId, `2026-12-25T01:31:00${AR}`)
+      .expect(400)
+      .expect((res) => {
+        expect(res.body.message).toMatch(/entre 20:00 y 01:30/);
+      });
   });
 
   it('excepción de cerrado no corta el turno que arrastra ayer', async () => {
