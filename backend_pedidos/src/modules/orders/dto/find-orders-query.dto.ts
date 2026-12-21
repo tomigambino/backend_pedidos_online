@@ -1,6 +1,7 @@
 import {
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -28,6 +29,11 @@ export class FindOrdersQueryDto {
   @IsOptional()
   @IsDateString()
   dateTo?: string;
+
+  // Pedidos de la jornada en curso del local (la misma de las estadísticas).
+  @IsOptional()
+  @IsIn(['actual'])
+  jornada?: 'actual';
 
   @Type(() => Number)
   @IsInt()

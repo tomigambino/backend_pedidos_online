@@ -465,8 +465,9 @@ Lista todos los pedidos (paginados, más recientes primero).
 | `search` | string (≤120) | filtra por nombre de cliente (`ILIKE`). Si es un número, con o sin `#` (`101`, `#101`), también trae los pedidos con ese `orderNumber` exacto, de cualquier jornada |
 | `dateFrom` | string (ISO date) | pedidos desde esa fecha |
 | `dateTo` | string (ISO date) | pedidos hasta esa fecha (fin de día inclusive) |
+| `jornada` | `actual` | solo los pedidos de la jornada en curso, la misma ventana `[inicio, fin)` que usa `admin/stats`. Es lo que pide el botón "Hoy" del panel |
 
-> Las fechas se interpretan en zona horaria Argentina (ART, UTC-3).
+> Las fechas se interpretan en zona horaria Argentina (ART, UTC-3) y por día calendario. Todos los filtros se combinan (AND).
 
 **Respuesta:**
 ```json
@@ -484,7 +485,7 @@ Lista todos los pedidos (paginados, más recientes primero).
 ### `GET /:tenant/orders/admin/counts` 🔒
 
 Cuenta pedidos agrupados por estado, aplicando los mismos filtros opcionales
-(`search`, `dateFrom`, `dateTo`) que `GET /:tenant/orders` (sin `status`, `page` ni `limit`).
+(`search`, `dateFrom`, `dateTo`, `jornada`) que `GET /:tenant/orders` (sin `status`, `page` ni `limit`).
 
 **Respuesta:** objeto con un contador por cada estado de `OrderStatus` (los estados sin pedidos valen `0`):
 ```json

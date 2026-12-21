@@ -278,7 +278,7 @@ export class OrdersService {
     tenantId: string,
     query: FindOrdersQueryDto,
   ): Promise<PaginatedResult<OrderResponseDto>> {
-    const { page = 1, limit = 10, status, search, dateFrom, dateTo } = query;
+    const { page = 1, limit = 10, status } = query;
 
     const qb = this.orderRepo
       .createQueryBuilder('order')
@@ -290,17 +290,7 @@ export class OrdersService {
     if (status) {
       qb.andWhere('order.status = :status', { status });
     }
-    if (search) {
-      this.applySearch(qb, search);
-    }
-    if (dateFrom) {
-      const start = new Date(`${dateFrom}T00:00:00${AR_OFFSET}`);
-      qb.andWhere('order.createdAt >= :start', { start });
-    }
-    if (dateTo) {
-      const end = new Date(`${dateTo}T23:59:59.999${AR_OFFSET}`);
-      qb.andWhere('order.createdAt <= :end', { end });
-    }
+    await this.applyListFilters(qb, tenantId, query);
 
     qb.orderBy('order.createdAt', 'DESC')
       .skip((page - 1) * limit)
@@ -327,17 +317,7 @@ export class OrdersService {
       .addSelect('COUNT(*)', 'count')
       .where('order.tenantId = :tenantId', { tenantId });
 
-    if (query.search) {
-      this.applySearch(qb, query.search);
-    }
-    if (query.dateFrom) {
-      const start = new Date(`${query.dateFrom}T00:00:00${AR_OFFSET}`);
-      qb.andWhere('order.createdAt >= :start', { start });
-    }
-    if (query.dateTo) {
-      const end = new Date(`${query.dateTo}T23:59:59.999${AR_OFFSET}`);
-      qb.andWhere('order.createdAt <= :end', { end });
-    }
+    await this.applyListFilters(qb, tenantId, query);
 
     qb.groupBy('order.status');
 
@@ -536,6 +516,41 @@ export class OrdersService {
     );
 
     return { ordersToday, revenueToday, pendingOrders };
+  }
+
+  // Filtros que comparten la lista y los contadores del panel, para que siempre
+  // cuenten los mismos pedidos.
+  private async applyListFilters(
+    qb: SelectQueryBuilder<Order>,
+    tenantId: string,
+    query: Pick<
+      FindOrdersQueryDto,
+      'search' | 'dateFrom' | 'dateTo' | 'jornada'
+    >,
+  ): Promise<void> {
+    const { search, dateFrom, dateTo, jornada } = query;
+
+    if (search) {
+      this.applySearch(qb, search);
+    }
+    if (dateFrom) {
+      const start = new Date(`${dateFrom}T00:00:00${AR_OFFSET}`);
+      qb.andWhere('order.createdAt >= :start', { start });
+    }
+    if (dateTo) {
+      const end = new Date(`${dateTo}T23:59:59.999${AR_OFFSET}`);
+      qb.andWhere('order.createdAt <= :end', { end });
+    }
+    if (jornada) {
+      // Por createdAt y no por jornadaDate: incluye los pedidos anteriores a la
+      // numeración y coincide con las estadísticas.
+      const { startDate, endDate } =
+        await this.tenantsService.getCurrentJornadaWindow(tenantId);
+      qb.andWhere(
+        'order.createdAt >= :jornadaStart AND order.createdAt < :jornadaEnd',
+        { jornadaStart: startDate, jornadaEnd: endDate },
+      );
+    }
   }
 
   // Busca por nombre del cliente y, si el texto es un número (con o sin #),
