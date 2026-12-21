@@ -10,6 +10,10 @@ export class TenantConfigResponseDto {
   description: string | null;
   whatsapp: string | null;
   address: string | null;
+  cbu: string | null;
+  alias: string | null;
+  accountHolder: string | null;
+  bank: string | null;
   isOpen: boolean;
   deliveryCostEnabled: boolean;
   deliveryCost: number | null;

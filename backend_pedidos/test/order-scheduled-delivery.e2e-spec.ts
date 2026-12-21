@@ -543,6 +543,25 @@ describe('Schedule CRUD con maxOrderTime', () => {
     expect(config.body).toMatchObject(delays);
   });
 
+  it('availability incluye los datos bancarios', async () => {
+    const bankData = {
+      cbu: '0000003100000000000001',
+      alias: 'don.pepe',
+      accountHolder: 'Pepe',
+      bank: 'Nación',
+    };
+    await request(app.getHttpServer())
+      .patch(`/${SLUG}/admin/tenants`)
+      .set(auth(token))
+      .send(bankData)
+      .expect(200);
+
+    const res = await request(app.getHttpServer())
+      .get(`/${SLUG}/availability`)
+      .expect(200);
+    expect(res.body).toMatchObject(bankData);
+  });
+
   it('PATCH admin/tenants con maxOrderTime no lo acepta (validación DTO)', async () => {
     await request(app.getHttpServer())
       .patch(`/${SLUG}/admin/tenants`)
