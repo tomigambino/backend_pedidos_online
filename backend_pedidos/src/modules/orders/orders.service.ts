@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   Brackets,
@@ -47,7 +48,7 @@ const FIRST_ORDER_NUMBER = 100;
 // Máximo de la columna int: buscar un número mayor haría fallar la consulta.
 const MAX_ORDER_NUMBER = 2_147_483_647;
 
-const APP_URL = process.env.APP_URL ?? 'http://localhost:3000';
+const DEFAULT_APP_URL = 'http://localhost:3000';
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
   [OrderStatus.PENDIENTE]: 'pendiente',
@@ -112,6 +113,7 @@ export class OrdersService {
     private readonly sseService: OrdersSseService,
     private readonly dataSource: DataSource,
     private readonly tenantsService: TenantsService,
+    private readonly configService: ConfigService,
   ) {}
 
   async create(
@@ -451,7 +453,7 @@ export class OrdersService {
       tenant?.accountHolder &&
       tenant?.bank
     );
-    const trackingUrl = `${APP_URL}/${tenant?.slug ?? ''}/pedido/${order.trackingUuid}`;
+    const trackingUrl = `${this.appUrl()}/${tenant?.slug ?? ''}/pedido/${order.trackingUuid}`;
     const statusText = STATUS_LABELS[order.status] ?? order.status;
     const tenantName = tenant?.name ?? 'el local';
     const scheduledLine = order.desiredDeliveryTime
@@ -471,6 +473,14 @@ export class OrdersService {
     }
 
     return `¡Hola ${order.customer.name}! Tu pedido #${orderCode(order)} en ${tenantName} está ${statusText}. Seguilo en tiempo real acá: ${trackingUrl}.${scheduledLine} Cualquier consulta, quedo a disposición. ¡Gracias por tu compra!`;
+  }
+
+  // Se lee al usarla y no en una constante del módulo: este archivo se importa
+  // antes de que ConfigModule cargue el .env.
+  private appUrl(): string {
+    return this.configService
+      .get<string>('APP_URL', DEFAULT_APP_URL)
+      .replace(/\/+$/, '');
   }
 
   async updateCustomerPhone(
