@@ -43,7 +43,7 @@ import { Tenant } from './modules/tenants/entities/tenant.entity';
       entities: [__dirname + '/**/*.entity{.ts,.js}'],
       synchronize: true,
       extra: {
-        max: 30,                      // conexiones máximas en el pool
+        max: 30, // conexiones máximas en el pool
         connectionTimeoutMillis: 5000, // falla rápido en vez de colgar 60s
       },
     }),
@@ -61,7 +61,6 @@ import { Tenant } from './modules/tenants/entities/tenant.entity';
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer.apply(TenantMiddleware).forRoutes(
-      { path: '/:tenant/menu', method: RequestMethod.GET },
       { path: '/:tenant/orders', method: RequestMethod.GET },
       { path: '/:tenant/orders', method: RequestMethod.POST },
       { path: '/:tenant/orders/:uuid/track', method: RequestMethod.GET },
