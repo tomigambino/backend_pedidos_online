@@ -30,6 +30,7 @@ import { DeliveryType } from '../../../common/enums/delivery-type.enum';
 // Así consulta el panel: los pedidos del local en un rango de fechas.
 @Index('IDX_orders_tenant_created_at', ['tenantId', 'createdAt'])
 @Check('CHK_orders_subtotal', '"subtotal" >= 0')
+@Check('CHK_orders_cash_amount', '"cash_amount" >= 0')
 @Check('CHK_orders_total', '"total" >= 0')
 @Entity('orders')
 export class Order {
@@ -73,6 +74,20 @@ export class Order {
 
   @Column({ name: 'payment_method', type: 'enum', enum: PaymentMethod })
   paymentMethod: PaymentMethod;
+
+  // Cuándo marcó el local que recibió el pago. Es null si todavía no lo hizo.
+  @Column({ name: 'paid_at', type: 'timestamptz', nullable: true })
+  paidAt: Date | null;
+
+  // Con cuánto paga el cliente en efectivo, para llevarle el vuelto.
+  @Column({
+    name: 'cash_amount',
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+  })
+  cashAmount: number | null;
 
   @Column({ type: 'enum', enum: DeliveryType, name: 'delivery_type' })
   deliveryType: DeliveryType;

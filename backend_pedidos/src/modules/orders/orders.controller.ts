@@ -22,6 +22,7 @@ import { UserId } from '../../common/decorators/user-id.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
+import { UpdateOrderPaymentDto } from './dto/update-order-payment.dto';
 import { UpdateCustomerPhoneDto } from './dto/update-customer-phone.dto';
 import { TERMINAL_STATES } from './constants/order-transitions';
 import { OrderStatus } from '../../common/enums/order-status.enum';
@@ -83,6 +84,16 @@ export class OrdersController {
     @Body() dto: UpdateOrderStatusDto,
   ) {
     return this.ordersService.updateStatus(id, tenantId, userId, dto);
+  }
+
+  @Patch(':id/payment')
+  @UseGuards(JwtAuthGuard)
+  updatePayment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @TenantId() tenantId: string,
+    @Body() dto: UpdateOrderPaymentDto,
+  ) {
+    return this.ordersService.updatePayment(id, tenantId, dto.paid);
   }
 
   @Throttle({ default: { limit: 30, ttl: 60000 } })

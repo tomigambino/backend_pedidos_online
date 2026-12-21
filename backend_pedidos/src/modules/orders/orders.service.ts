@@ -135,6 +135,15 @@ export class OrdersService {
       );
     }
 
+    if (
+      dto.cashAmount !== undefined &&
+      dto.paymentMethod !== PaymentMethod.EFECTIVO
+    ) {
+      throw new BadRequestException(
+        'El monto con el que paga solo corresponde a los pedidos en efectivo',
+      );
+    }
+
     if (dto.desiredDeliveryTime) {
       const now = new Date();
       const desired = new Date(dto.desiredDeliveryTime);
@@ -215,6 +224,11 @@ export class OrdersService {
         deliveryFee: delivery?.deliveryFee ?? null,
         adjustments: [],
       });
+      if (dto.cashAmount !== undefined && dto.cashAmount < total) {
+        throw new BadRequestException(
+          'El monto con el que paga no alcanza para cubrir el total',
+        );
+      }
 
       const order = new Order();
       order.tenantId = tenantId;
@@ -233,6 +247,7 @@ export class OrdersService {
       order.adjustments = [];
       order.total = total;
       order.paymentMethod = dto.paymentMethod;
+      order.cashAmount = dto.cashAmount ?? null;
       order.deliveryType = dto.deliveryType;
       order.customer = customer;
       order.delivery = delivery;
@@ -386,20 +401,7 @@ export class OrdersService {
     { status: newStatus, cancellationReason }: UpdateOrderStatusDto,
   ): Promise<OrderResponseDto> {
     const order = await this.dataSource.transaction(async (manager) => {
-      const locked = await manager
-        .createQueryBuilder(Order, 'o')
-        .setLock('pessimistic_write', undefined, ['o'])
-        .leftJoinAndSelect('o.customer', 'customer')
-        .leftJoinAndSelect('o.items', 'items')
-        .leftJoinAndSelect('o.delivery', 'delivery')
-        .leftJoinAndSelect('o.adjustments', 'adjustments')
-        .where('o.id = :id AND o.tenantId = :tenantId', {
-          id,
-          tenantId,
-        })
-        .getOne();
-
-      if (!locked) throw new NotFoundException('Pedido no encontrado');
+      const locked = await this.lockOrder(manager, id, tenantId);
 
       const allowed = VALID_TRANSITIONS[locked.status];
       if (!allowed.includes(newStatus)) {
@@ -425,6 +427,39 @@ export class OrdersService {
     }
 
     return this.toResponse(order);
+  }
+
+  // Al desmarcar el pago, por ejemplo si se tocó por error, vuelve a null.
+  async updatePayment(
+    id: string,
+    tenantId: string,
+    paid: boolean,
+  ): Promise<OrderResponseDto> {
+    const order = await this.dataSource.transaction(async (manager) => {
+      const locked = await this.lockOrder(manager, id, tenantId);
+      locked.paidAt = paid ? (locked.paidAt ?? new Date()) : null;
+      return manager.save(locked);
+    });
+    return this.toResponse(order);
+  }
+
+  // Trae el pedido completo y lo bloquea hasta el final de la transacción.
+  private async lockOrder(
+    manager: EntityManager,
+    id: string,
+    tenantId: string,
+  ): Promise<Order> {
+    const order = await manager
+      .createQueryBuilder(Order, 'o')
+      .setLock('pessimistic_write', undefined, ['o'])
+      .leftJoinAndSelect('o.customer', 'customer')
+      .leftJoinAndSelect('o.items', 'items')
+      .leftJoinAndSelect('o.delivery', 'delivery')
+      .leftJoinAndSelect('o.adjustments', 'adjustments')
+      .where('o.id = :id AND o.tenantId = :tenantId', { id, tenantId })
+      .getOne();
+    if (!order) throw new NotFoundException('Pedido no encontrado');
+    return order;
   }
 
   async getWhatsAppLink(
@@ -625,6 +660,8 @@ export class OrdersService {
       })),
       total: Number(order.total),
       paymentMethod: order.paymentMethod,
+      paidAt: order.paidAt ?? null,
+      cashAmount: order.cashAmount != null ? Number(order.cashAmount) : null,
       deliveryType: order.deliveryType,
       notes: order.notes ?? null,
       desiredDeliveryTime: order.desiredDeliveryTime ?? null,

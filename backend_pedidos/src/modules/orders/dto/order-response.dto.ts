@@ -24,6 +24,8 @@ export class OrderResponseDto {
   adjustments: OrderAdjustmentResponseDto[];
   total: number;
   paymentMethod: PaymentMethod;
+  paidAt: Date | null;
+  cashAmount: number | null;
   deliveryType: DeliveryType;
   notes: string | null;
   desiredDeliveryTime: Date | null;

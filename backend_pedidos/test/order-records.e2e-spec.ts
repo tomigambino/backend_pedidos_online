@@ -151,3 +151,64 @@ describe('Origen e historial de estados', () => {
     ]);
   });
 });
+
+describe('Pago', () => {
+  it('se marca y se desmarca desde el panel', async () => {
+    const { body } = await postOrder({ paymentMethod: 'TRANSFERENCIA' }).expect(201);
+    expect(body.paidAt).toBeNull();
+
+    const paid = await adminPatch(`${body.id}/payment`, { paid: true }).expect(200);
+    expect(Date.parse(paid.body.paidAt)).not.toBeNaN();
+
+    // Marcarlo otra vez no cambia la fecha.
+    const again = await adminPatch(`${body.id}/payment`, { paid: true }).expect(200);
+    expect(again.body.paidAt).toBe(paid.body.paidAt);
+
+    const undone = await adminPatch(`${body.id}/payment`, { paid: false }).expect(200);
+    expect(undone.body.paidAt).toBeNull();
+  });
+
+  it('exige sesión y no toca pedidos de otro local', async () => {
+    const { body } = await postOrder().expect(201);
+    await request(app.getHttpServer())
+      .patch(`/${SLUG}/orders/${body.id}/payment`)
+      .send({ paid: true })
+      .expect(401);
+
+    const otherTenant = await seedTenant(app, 'otro-local', 'Otro');
+    const otherUser = await seedUser(app, otherTenant, 'otro@registros.test');
+    await request(app.getHttpServer())
+      .patch(`/${SLUG}/orders/${body.id}/payment`)
+      .set('Cookie', cookieFor(signToken(app, otherUser, otherTenant)))
+      .send({ paid: true })
+      .expect(404);
+  });
+});
+
+describe('Con cuánto paga', () => {
+  it('guarda el monto si alcanza', async () => {
+    const res = await postOrder({ cashAmount: 5000 }).expect(201);
+    expect(res.body.cashAmount).toBe(5000);
+  });
+
+  it('es opcional', async () => {
+    const res = await postOrder().expect(201);
+    expect(res.body.cashAmount).toBeNull();
+  });
+
+  it('rechaza un monto menor al total, incluido el envío', async () => {
+    const res = await postOrder({
+      cashAmount: 3400,
+      deliveryType: 'ENVIO_DOMICILIO',
+      address: 'Calle Falsa 123',
+    }).expect(400);
+    expect(res.body.message).toMatch(/no alcanza/);
+  });
+
+  it('solo se acepta en efectivo', async () => {
+    await postOrder({
+      cashAmount: 5000,
+      paymentMethod: 'TRANSFERENCIA',
+    }).expect(400);
+  });
+});

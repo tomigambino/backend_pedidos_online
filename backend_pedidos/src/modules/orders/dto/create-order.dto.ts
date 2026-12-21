@@ -3,9 +3,11 @@ import {
   IsEnum,
   IsISO8601,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   ValidateIf,
   ValidateNested,
@@ -30,6 +32,11 @@ export class CreateOrderDto {
 
   @IsEnum(PaymentMethod)
   paymentMethod: PaymentMethod;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Max(99_999_999)
+  cashAmount?: number;
 
   @IsEnum(DeliveryType)
   deliveryType: DeliveryType;
