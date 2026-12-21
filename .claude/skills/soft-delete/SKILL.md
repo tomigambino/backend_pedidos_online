@@ -1,3 +1,8 @@
+---
+name: soft-delete
+description: Borrado lógico y ocultamiento de productos y categorías. Usar al borrar, ocultar, listar o consultar Product o Category.
+---
+
 # SKILL: Soft Delete (NestJS + TypeORM)
 
 ## Objetivo
@@ -25,7 +30,7 @@ export class Category {
   @Column({ name: 'tenant_id' })
   tenantId: string;
 
-  // Ocultar/activar — independiente del soft delete (ver sección 4)
+  // Ocultar/activar — independiente del soft delete (ver sección 5)
   @Column({ name: 'is_active', default: true })
   isActive: boolean;
 

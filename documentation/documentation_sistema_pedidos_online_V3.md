@@ -1,6 +1,6 @@
 # Documentación MVP Sistema de Pedidos Online
 
-> **Versión:** 3.5
+> **Versión:** 3.6
 
 ---
 
@@ -38,60 +38,25 @@ Utilizaremos una arquitectura de tres capas:
 
 ### Estructura de carpetas
 
-La estructura de carpetas del frontend se documenta en [`documentation/FRONTEND.md`](./FRONTEND.md). El backend usa una arquitectura de tres capas: controladores, servicios y acceso a datos.
+La estructura de carpetas del frontend se documenta en `documentation/FRONTEND.md`, en el repositorio del frontend. El backend usa una arquitectura de tres capas: controladores, servicios y acceso a datos.
 
 ```
 src
-|
-├── common
-|   ├── constants
-|   ├── decorators
-|   ├── dtos
-|   ├── enums
-|   ├── filters
-|   ├── guards
-|   └── interceptors
-|
-├── config
-|   ├── database.config.ts
-|   ├── env.config.ts
-|   └── app.config.ts
-|
-├── core                        # Módulos estructurales esenciales de la arquitectura
-|   ├── database                # Módulo que levanta la conexión a la base de datos
-|   └── tenant                  # Módulo/Middleware encargado de extraer el tenant_id de la URL o JWT
-|
-├── modules                     # Aquí agrupamos las funcionalidades de negocio
-|   ├── auth
-|   |   ├── dto                 # Solo DTOs de login / registro
-|   |   ├── strategies          # Estrategias de Passport (jwt.strategy.ts)
-|   |   ├── auth.controller.ts
-|   |   ├── auth.guard.ts
-|   |   ├── auth.module.ts
-|   |   └── auth.service.ts
-|   |
-|   ├── tenants
-|   |   ├── entities
-|   |   ├── dto
-|   |   └── ...
-|   |
-|   ├── categories
-|   |   ├── entities
-|   |   ├── dto
-|   |   └── ...
-|   |
-|   ├── products                # CRUD Productos con Soft Delete y lógica de ocultar
-|   |   ├── entities
-|   |   └── ...
-|   |
-|   └── orders
-|       ├── entities
-|       ├── dto
-|       ├── orders.sse.service.ts   # Servicio específico para manejar Server-Sent Events del cliente
-|       └── ...
-|
-└── main.ts
+├── main.ts
+├── app.module.ts
+├── common                 # decoradores, DTO de paginación, enums, interfaces y utilidades
+├── core
+│   └── tenant             # middleware que resuelve el local por el slug de la URL
+└── modules
+    ├── auth               # registro, login y usuario dueño
+    ├── tenants            # configuración del local, horarios y excepciones
+    ├── categories
+    ├── products
+    ├── orders             # pedidos, estados, estadísticas y SSE del cliente
+    └── cloudinary         # subida y borrado de imágenes
 ```
+
+Cada módulo de negocio tiene su controlador, su servicio y sus carpetas `dto/` y `entities/`.
 
 ### Tecnologías utilizadas
 
@@ -208,9 +173,9 @@ Es la parte que ve el cliente final al entrar a `tuapp.com/donpepe`. No requiere
 
 **Datos bancarios en el checkout:** cuando el cliente elige **transferencia**, el checkout muestra en pantalla los datos bancarios del negocio (CBU, alias, banco y titular) para que pueda realizar la transferencia desde su banco.
 
-**Confirmación:** No existe una pantalla separada de confirmación. Al registrar el pedido, el backend devuelve el UUID y el frontend **redirige directamente a la página de seguimiento** (`tuapp.com/donpepe/pedido/[uuid]`). El UUID **no** se guarda en `localStorage`.
+**Confirmación:** No existe una pantalla separada de confirmación. Al registrar el pedido, el backend devuelve el UUID y el frontend **redirige directamente a la página de seguimiento** (`tuapp.com/donpepe/pedido/[uuid]`) y guarda el UUID en `localStorage`.
 
-> **⚠️ NO IMPLEMENTADO — Banner de pedido activo:** el sistema **no** guarda el UUID en `localStorage` bajo la clave `pedido_activo_{tenantSlug}` ni muestra el banner *"Tenés un pedido en curso → Ver estado"* en el menú público. No existe ninguna lectura ni escritura de esa clave en el frontend. Ver [Sección 6 — Sesión del Cliente](#sesión-del-cliente-localstorage) y `PENDING.md`.
+> **Banner de pedido activo:** si el cliente tiene un pedido en curso, la portada del local muestra un acceso a su seguimiento. Ver [Sección 6 — Sesión del Cliente](#sesión-del-cliente-localstorage).
 
 ### 5.2 Panel de Administración (vista del dueño)
 
@@ -285,7 +250,7 @@ reason:         'Apertura especial por fecha especial'
 
 **Para el toggle `is_open` el sistema NO calcula automáticamente si el local está abierto.** Ninguna lógica deriva `is_open` del horario semanal ni de las excepciones. Sin embargo, los **turnos efectivos** sí se usan desde la Propuesta A para dos cosas: validar `desiredDeliveryTime` en `POST /:tenant/orders` y calcular la **jornada** de `GET /:tenant/orders/admin/stats`.
 
-El campo `tenants.is_open` (default `true`) es un **toggle manual** que el dueño activa o desactiva desde el panel. Cuando está en `false`, el sitio sigue online y el menú se puede ver, pero el carrito queda deshabilitado y no se pueden crear pedidos.
+El campo `tenants.is_open` (default `true`) es un **toggle manual** que el dueño activa o desactiva desde el panel. Cuando está en `false`, el sitio sigue online y el menú se puede ver, pero el backend rechaza los pedidos con un `400`. El frontend todavía no deshabilita el carrito: el cliente recién ve el error al confirmar (ver `PENDING.md`).
 
 > **Pendiente (ver `PENDING.md`):** el badge automático de "abierto ahora" a partir de horarios/excepciones (para habilitar/deshabilitar el carrito sin intervención manual) sigue sin implementarse.
 
@@ -397,19 +362,17 @@ El sistema no utiliza la WhatsApp Business API. En su lugar, cuando el dueño ac
 
 ### Sesión del Cliente (localStorage)
 
-#### ⚠️ NO IMPLEMENTADO
+El banner de **pedido activo** le permite al cliente volver a su pedido sin guardar el enlace:
 
-El banner de **pedido activo** y la clave `pedido_activo_{tenantSlug}` en `localStorage` son un diseño propuesto, **no una funcionalidad existente**. No hay ninguna lectura ni escritura de esa clave en el frontend, y el menú público no muestra ningún banner de pedido en curso.
+1. Al confirmar el pedido, el frontend guarda el UUID bajo la clave `pedido_activo_{tenantSlug}` en el `localStorage` del dispositivo.
+2. Cuando el cliente vuelve a entrar a `tuapp.com/donpepe`, el frontend consulta el estado de ese pedido. Si no es terminal, muestra el banner *"Tenés un pedido {estado} · Ver estado"*.
+3. Si el pedido llegó a un estado terminal o ya no existe, se elimina la clave.
 
-**Flujo propuesto (no implementado):**
+> **Nota:** se guarda un único pedido activo por local. Un segundo pedido reemplaza al anterior.
 
-1. Al confirmar el pedido, el frontend guardaría el UUID bajo la clave `pedido_activo_{tenantSlug}` en el `localStorage` del dispositivo.
-2. Cuando el cliente vuelve a entrar a `tuapp.com/donpepe`, el frontend consultaría el `localStorage`. Si existe un UUID con un pedido en **estado no terminal** (es decir, que no sea Entregado, Cancelado ni No Retirado), se mostraría un banner: *"Tenés un pedido en curso → Ver estado"*.
-3. Cuando el pedido llega a un estado terminal, se eliminaría la entrada del `localStorage`.
+Implementado en `components/public/ActiveOrderBanner.tsx` y `lib/utils/active-order.ts`.
 
-> **Nota:** el diseño guarda un único pedido activo por tenant. Si el cliente realiza un segundo pedido antes de que se resuelva el anterior, el nuevo UUID reemplazaría al anterior en el `localStorage`.
->
-> **Pendiente (ver `PENDING.md`):** cliente HTTP para consultar el estado del pedido activo + banner en el menú público.
+El carrito también vive en `localStorage`, bajo la clave `cart_{tenantSlug}`: cada local tiene el suyo.
 
 ---
 
@@ -642,7 +605,9 @@ IP (`req.ip`) en una ventana de 60 s:
 4. El sistema registra el pedido y redirige directamente a la página de seguimiento con el UUID (`tuapp.com/donpepe/pedido/[uuid]`)
 5. El dueño recibe el pedido en el panel (actualización por polling cada 20 segundos)
 
-> **NO IMPLEMENTADO:** el UUID no se guarda en `localStorage` bajo `pedido_activo_{tenantSlug}`, por lo que no hay banner de pedido activo.
+> El UUID se guarda en `localStorage` bajo `pedido_activo_{tenantSlug}` para mostrar el banner de pedido activo.
+>
+> El pedido recibe un **número visible** (`order_number`): correlativo por local, empieza en 100 y se reinicia en cada jornada. Es el que ven el dueño y el cliente.
 
 ### CU-02: Registrar producto
 
@@ -668,7 +633,7 @@ IP (`req.ip`) en una ventana de 60 s:
 
 1. El dueño activa el modo "Cerrado" desde el panel (`PATCH /:tenant/admin/tenants` con `isOpen: false`)
 2. Los clientes que entren al sitio siguen viendo el menú
-3. El carrito se deshabilita y no se pueden generar pedidos
+3. El backend rechaza los pedidos nuevos (el carrito todavía no se deshabilita en el frontend, ver `PENDING.md`)
 
 > El cierre es un **toggle manual** sobre `tenants.is_open`. No se deriva automáticamente del horario semanal ni de las excepciones de fecha.
 
@@ -708,7 +673,7 @@ Flujo diseñado:
 
 ## 8. Modelo de Datos Simplificado
 
-**Todas las claves primarias y foráneas son `UUID`** (`uuid PRIMARY KEY DEFAULT uuid_generate_v4()`). No existen ids incrementales.
+**Todas las claves primarias y foráneas son `UUID`** (`uuid PRIMARY KEY DEFAULT uuid_generate_v4()`). No existen ids incrementales: `order_number` es solo un número visible, no una clave.
 
 ```
 tenants                  → negocios registrados
@@ -732,6 +697,7 @@ orders                   → pedidos
                            (id, tenant_id, customer_id, delivery_id, status (ENUM),
                             tracking_uuid, cancellation_reason, total, payment_method (ENUM),
                             delivery_type (ENUM), notes, desired_delivery_time,
+                            order_number, jornada_date,
                             created_at, updated_at)
 
 order_items              → detalle del pedido
@@ -754,6 +720,7 @@ availability_exceptions  → cierres/aperturas excepcionales
 
 ### Notas del modelo
 
+- **`orders.order_number`** es el número visible del pedido y **`orders.jornada_date`** es la jornada en la que se creó. La combinación de local, jornada y número es única. Los dos son `null` en los pedidos anteriores a la numeración.
 - **`store_pickup` no existe.** El campo real es `orders.delivery_type` (ENUM `DeliveryType`), que define retiro en local vs. envío a domicilio.
 - **`payment_method`** (ENUM `PaymentMethod`) está en `orders` y registra el método de pago elegido. No es un estado de pago.
 - **`updated_at`** existe en `tenants`, `users`, `categories`, `products`, `orders` y `availability_exceptions`.
@@ -783,7 +750,7 @@ availability_exceptions  → cierres/aperturas excepcionales
 | **User** | id (UUID), tenant_id, email, password, role | login(), register() |
 | **Category** | id (UUID), tenant_id, name, is_active, deleted_at | createCategory(), updateCategory(), deleteCategory(), activateCategory(), hideCategory() |
 | **Product** | id (UUID), tenant_id, category_id, name, description, price, image_url, is_active, deleted_at | createProduct(), updateProduct(), deleteProduct(), activateProduct(), hideProduct(), removeImage() |
-| **Order** | id (UUID), tenant_id, customer_id, delivery_id, status, tracking_uuid, cancellation_reason, total, payment_method, delivery_type, notes, desired_delivery_time | createOrder(), confirmOrder(), readyOrder(), deliverOrder(), markAsNotPickedUp(), cancelOrder() |
+| **Order** | id (UUID), tenant_id, customer_id, delivery_id, status, tracking_uuid, cancellation_reason, total, payment_method, delivery_type, notes, desired_delivery_time, order_number, jornada_date | createOrder(), confirmOrder(), readyOrder(), deliverOrder(), markAsNotPickedUp(), cancelOrder() |
 | **OrderItem** | id (UUID), order_id, product_id, name, quantity, price | — |
 | **Customer** | id (UUID), name, phone, address | updatePhone() |
 | **Delivery** | id (UUID), address, notes, delivery_fee | — |
@@ -798,8 +765,6 @@ El detalle y la priorización de cada ítem están en [`ROADMAP.md`](./ROADMAP.m
 
 ### A) Antes de desplegar
 
-- Registrar pedido manual desde el panel admin (botón/modal "Agregar pedido" en Gestión de Pedidos)
-- Imprimir recibo del pedido
 - Impresión térmica automática
 - Código QR en Configuración para imprimir como cartel de mostrador
 - Cupones de descuento

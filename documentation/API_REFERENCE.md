@@ -56,8 +56,8 @@ Rate limit: **5 req/min**
 }
 ```
 
-> El JWT tiene una vigencia de 7 días e incluye `userId` y `tenantId` en el payload. Se devuelve en el
-> body como `accessToken` y además se guarda en una cookie HttpOnly `access_token` con las mismas
+> El JWT tiene una vigencia de 7 días e incluye `userId` y `tenantId` en el payload. No se
+> devuelve en el body: se guarda solo en una cookie HttpOnly `access_token`, con las mismas
 > opciones que `login` (`httpOnly: true`, `sameSite: 'lax'`, `secure` en producción).
 
 ---
@@ -82,7 +82,7 @@ Rate limit: **10 req/min**
 }
 ```
 
-> Un JWT con vigencia de 7 días se devuelve en el body como `accessToken` y además se guarda en una
+> El JWT, con vigencia de 7 días, no se devuelve en el body: se guarda solo en una
 > **cookie HttpOnly** `access_token` (`httpOnly: true`, `sameSite: 'lax'`, `secure` en producción,
 > `maxAge: 604800000`). El JWT strategy valida el token desde la cookie `access_token` **o** desde el
 > header `Authorization: Bearer <token>`, indistintamente.
@@ -768,10 +768,10 @@ Crea una excepción.
 | `isOpen` | boolean | sí | |
 | `openingTime` | string (HH:MM) | sí si `isOpen: true` | |
 | `closingTime` | string (HH:MM) | sí si `isOpen: true` | |
-| `maxOrderTime` | string (HH:MM) | sí si `isOpen: true` | hora tope para entregas ese día; si se omite en el PATCH pero el día pasa a `isOpen: true`, queda `null` y se calcula como `closingTime - tenant.minimumDeliveryTime` |
+| `maxOrderTime` | string (HH:MM) | no | hora tope para entregas ese día; si se omite, queda `null` y se calcula como `closingTime - tenant.minimumDeliveryTime` |
 | `reason` | string | no | |
 
-Si `isOpen: true`, se requieren `openingTime`, `closingTime` y `maxOrderTime`. Si `isOpen: false`, los tres
+Si `isOpen: true`, se requieren `openingTime` y `closingTime`; `maxOrderTime` es opcional. Si `isOpen: false`, los tres
 horarios se guardan como `null` (el service los anula explícitamente aunque se envíen). Un `PATCH` parcial
 que deje la excepción con `openingTime == closingTime` devuelve **400 Bad Request**.
 
@@ -1101,7 +1101,7 @@ en inglés (`"File too large"`), mientras que el rechazo por MIME trae el detall
 ## Consideraciones Generales
 
 - **Multi-tenant:** Todas las rutas incluyen `:tenant` (slug) en la URL, que el middleware resuelve al `tenantId` correspondiente. **Excepciones:** `GET /`, `POST /auth/register`, `POST /auth/login` y `GET /auth/me` (autenticación no está scoped a un tenant).
-- **Autenticación:** Las rutas marcadas con 🔒 requieren un JWT. El token se puede enviar vía header `Authorization: Bearer <token>` **o** como cookie HttpOnly `access_token` (la estrategia JWT busca en ambas). Se obtiene de `POST /auth/login` o `POST /auth/register` (ambos devuelven `accessToken` en el body y además setean la cookie `access_token`). El guard no valida que el `tenantId` del token coincida con el `:tenant` de la URL: el aislamiento depende del `where tenantId = ...` de cada consulta.
+- **Autenticación:** Las rutas marcadas con 🔒 requieren un JWT. El token se puede enviar vía header `Authorization: Bearer <token>` **o** como cookie HttpOnly `access_token` (la estrategia JWT busca en ambas). Se obtiene de `POST /auth/login` o `POST /auth/register` (ambos setean la cookie `access_token`; el token no viene en el body). El guard no valida que el `tenantId` del token coincida con el `:tenant` de la URL: el aislamiento depende del `where tenantId = ...` de cada consulta.
 - **Rate limiting:** global **100000 req/60s**, con límites más estrictos en 5 rutas (incluido `POST /:tenant/orders`, 10 req/min). Todos cuentan por IP (`req.ip`). Ver [Rate limiting](#rate-limiting).
 - **Rutas inexistentes:** ⚠️ `GET /:tenant/menu` aparece en la lista `forRoutes` del `TenantMiddleware` en `app.module.ts`, pero **ningún controller lo expone**. El menú público se compone con `GET /:tenant/categories` + `GET /:tenant/products`. No documente `/menu`.
 - **CORS:** `origin` configurable vía `CORS_ORIGIN` (default `*`), `credentials: true`, métodos `GET/POST/PATCH/DELETE`.

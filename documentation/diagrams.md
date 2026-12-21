@@ -28,6 +28,7 @@ classDiagram
         +string address
         +bool delivery_cost_enabled
         +decimal delivery_cost
+        +int minimum_delivery_time
         +timestamp created_at
         +timestamp updated_at
 
@@ -98,11 +99,14 @@ classDiagram
         +uuid delivery_id FK
         +enum status
         +string tracking_uuid UK
+        +int order_number
+        +date jornada_date
         +string cancellation_reason
         +decimal total
         +enum payment_method
         +enum delivery_type
         +string notes
+        +timestamp desired_delivery_time
         +timestamp created_at
         +timestamp updated_at
         +Tenant tenant
@@ -151,6 +155,7 @@ classDiagram
         +smallint day_of_week
         +time opening_time
         +time closing_time
+        +time max_order_time
         +Tenant tenant
     }
 
@@ -161,6 +166,7 @@ classDiagram
         +bool is_open
         +time opening_time
         +time closing_time
+        +time max_order_time
         +string reason
         +timestamp created_at
         +Tenant tenant
@@ -184,7 +190,7 @@ classDiagram
     AvailabilityException --> "1" Tenant
 ```
 
-> **Todas las PK/FK son `UUID`** (`uuid PRIMARY KEY DEFAULT uuid_generate_v4()`). No hay ids incrementales.
+> **Todas las PK/FK son `UUID`** (`uuid PRIMARY KEY DEFAULT uuid_generate_v4()`). No hay ids incrementales: `order_number` es el número visible del pedido (correlativo por local y jornada, desde 100), no una clave.
 > Los importes (`price`, `total`, `delivery_fee`, `delivery_cost`) son `decimal(10,2)`.
 
 ### Agregado `Order`
@@ -206,6 +212,7 @@ erDiagram
         string logo
         string banner
         string primary_color
+        string secondary_color
         string description
         bool is_open
         string cbu
@@ -216,6 +223,7 @@ erDiagram
         string address
         bool delivery_cost_enabled
         decimal delivery_cost
+        int minimum_delivery_time
         timestamp created_at
         timestamp updated_at
     }
@@ -258,11 +266,14 @@ erDiagram
         uuid id PK
         enum status
         string tracking_uuid UK
+        int order_number
+        date jornada_date
         string cancellation_reason
         decimal total
         enum payment_method
         enum delivery_type
         string notes
+        timestamp desired_delivery_time
         timestamp created_at
         timestamp updated_at
         uuid tenant_id FK
@@ -298,6 +309,7 @@ erDiagram
         smallint day_of_week
         time opening_time
         time closing_time
+        time max_order_time
         uuid tenant_id FK
     }
 
@@ -307,6 +319,7 @@ erDiagram
         bool is_open
         time opening_time
         time closing_time
+        time max_order_time
         string reason
         timestamp created_at
         uuid tenant_id FK
@@ -412,7 +425,7 @@ stateDiagram-v2
 | Consultar pedidos recibidos | Lista paginada con polling cada 20s |
 | Filtrar y contar pedidos | `GET /:tenant/orders` acepta `status`, `search`, `dateFrom`, `dateTo`, `page`, `limit` |
 | Ver contadores por estado | `GET /:tenant/orders/admin/counts` |
-| Registrar pedido manual | **PENDIENTE** — no existe endpoint en el código |
+| Registrar pedido manual | `POST /:tenant/orders` (el mismo del checkout), desde "Crear pedido" en el panel |
 | Confirmar pedido | `PENDIENTE` → `EN_PREPARACION` |
 | Completar preparación | `EN_PREPARACION` → `LISTO` |
 | Entregar pedido | `LISTO` → `ENTREGADO` |
@@ -451,7 +464,7 @@ stateDiagram-v2
 | Modificar datos de negocio | `PATCH /:tenant/admin/tenants` — nombre, colores, WhatsApp, dirección, datos bancarios, logo y banner (CU-04) |
 | Quitar logo | `DELETE /:tenant/admin/tenants/logo` |
 | Quitar banner | `DELETE /:tenant/admin/tenants/banner` |
-| Registrar cierre temporal | `isOpen: false` deshabilita el carrito sin bajar el sitio (CU-05) |
+| Registrar cierre temporal | `isOpen: false` rechaza pedidos nuevos sin bajar el sitio (CU-05) |
 | Registrar apertura de local | `isOpen: true` reactiva el carrito |
 | Consultar disponibilidad pública | `GET /:tenant/availability` (config + horarios + excepciones) |
 | Gestionar horario semanal | `GET/POST /:tenant/admin/schedule`, `PATCH/DELETE /:tenant/admin/schedule/:id` |

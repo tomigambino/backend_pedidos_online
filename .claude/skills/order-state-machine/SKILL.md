@@ -1,3 +1,8 @@
+---
+name: order-state-machine
+description: Estados y transiciones de los pedidos, cancelación y cierre del SSE. Usar al tocar el estado de un pedido, sus DTO o el seguimiento en tiempo real.
+---
+
 # SKILL: Order State Machine (NestJS + TypeORM)
 
 ## Objetivo

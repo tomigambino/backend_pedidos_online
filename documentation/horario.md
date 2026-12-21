@@ -3,8 +3,8 @@
 > Documento de análisis. **Estado: implementado — se adoptó la Propuesta A.**
 > Implementado en el backend: cruce de medianoche (`closing < opening`), validación de
 > solapes sobre la semana circular, resolución del **turno objetivo** para
-> `desiredDeliveryTime` y estadísticas por **jornada** (día operativo completo). El
-> detalle de la ejecución está en [`plan-accion-horario.md`](./plan-accion-horario.md).
+> `desiredDeliveryTime` y estadísticas por **jornada** (día operativo completo). Las
+> secciones que describen "hoy" son el análisis previo a ese cambio.
 >
 > Contexto: app de pedidos online. El dueño configura horarios de atención; el cliente
 > elige un `desiredDeliveryTime` (horario de entrega/retiro) que debe caer dentro de un
@@ -323,7 +323,7 @@ El "mismo turno" del negocio queda partido en dos filas contiguas.
 > **Decisión final:** se implementó la **Propuesta A** (grilla semanal + línea de tiempo
 > continua). Además del cruce de medianoche para `desiredDeliveryTime`, quedaron disponibles
 > las respuestas de negocio "próximo turno" (turno objetivo) y "jornada" (estadísticas por día
-> operativo). Ver [`plan-accion-horario.md`](./plan-accion-horario.md).
+> operativo).
 
 **Depende de la necesidad real:**
 

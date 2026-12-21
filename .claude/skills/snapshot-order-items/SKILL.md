@@ -1,3 +1,8 @@
+---
+name: snapshot-order-items
+description: Copia de nombre, precio y costo de envío al crear un pedido, y cálculo del total. Usar al tocar la creación de pedidos, OrderItem, Delivery o importes.
+---
+
 # SKILL: Snapshot en Order Items (NestJS + TypeORM)
 
 ## Objetivo
@@ -66,74 +71,42 @@ Los nombres de columna reales en la BD son `name`, `price`, `quantity`, `order_i
 
 ## 3. Cómo poblar el snapshot al crear el pedido
 
-El snapshot se copia desde el producto en el momento de crear el `OrderItem`. No en ningún otro momento. El método real es `OrdersService.create()` (no `createOrder()`) y corre **dentro de una transacción** (`this.dataSource.transaction(...)`).
+El snapshot se copia desde el producto al crear el `OrderItem`, en `OrdersService.create()`, y en ningún otro momento. El orden real es este:
+
+1. **Validaciones:** el tenant existe y está abierto (`isOpen`), el pago es compatible con el tipo de entrega y, si viene, `desiredDeliveryTime` cae en el turno objetivo.
+2. **Snapshot de los productos, antes de abrir la transacción.** Adentro se espera el bloqueo del local, y pedir otra conexión en ese momento podría agotar el pool.
+3. **Jornada**, calculada con el mismo instante que se guarda en `createdAt`.
+4. **Transacción:** `Customer`, `Delivery`, total, número de pedido y guardado en cascada.
 
 ```typescript
-// src/modules/orders/orders.service.ts
-async create(dto: CreateOrderDto, tenantId: string): Promise<OrderResponseDto> {
-  const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
-  if (!tenant) throw new NotFoundException('Tenant no encontrado');
-
-  if (
-    dto.deliveryType === DeliveryType.ENVIO_DOMICILIO &&
-    dto.paymentMethod === PaymentMethod.TARJETA_DEBITO
-  ) {
-    throw new BadRequestException(
-      'No se puede pagar con tarjeta de débito en envío a domicilio. Elegí efectivo o transferencia.',
+// src/modules/orders/orders.service.ts (resumido)
+const items = await Promise.all(
+  dto.items.map(async (itemDto) => {
+    const product = await this.productsService.findOneForOrder(
+      itemDto.productId,
+      tenantId,
     );
-  }
+    const item = new OrderItem();
+    item.productId = product.id;
+    item.name = product.name;   // ← snapshot del nombre
+    item.price = product.price; // ← snapshot del precio
+    item.quantity = itemDto.quantity;
+    return item;
+  }),
+);
 
-  return this.dataSource.transaction(async (manager) => {
-    // 1. Validar y copiar el snapshot de cada producto.
-    //    Delega a ProductsService, que centraliza la visibilidad (isActive + categoría).
-    const items = await Promise.all(
-      dto.items.map(async (itemDto) => {
-        const product = await this.productsService.findOneForOrder(
-          itemDto.productId,
-          tenantId,
-        );
-        const item = new OrderItem();
-        item.productId = product.id;
-        item.name = product.name;   // ← snapshot del nombre
-        item.price = product.price; // ← snapshot del precio
-        item.quantity = itemDto.quantity;
-        return item;
-      }),
-    );
+return this.dataSource.transaction(async (manager) => {
+  // Customer también es snapshot. Delivery: ver sección 3-bis.
+  const subtotal = items.reduce(
+    (sum, item) => sum + Number(item.price) * item.quantity,
+    0,
+  );
+  const total = subtotal + (delivery?.deliveryFee ?? 0);
 
-    // 2. El Customer también es snapshot: datos del cliente al momento del pedido
-    const customer = new Customer();
-    customer.name = dto.customer.name;
-    customer.phone = dto.customer.phone;
-    customer.address = dto.customer.address ?? null;
-
-    // 3. Delivery: solo si es envío a domicilio (ver sección 3-bis)
-    const delivery = /* ... */;
-
-    // 4. Calcular el total EN EL SERVIDOR a partir del snapshot
-    const total = items.reduce(
-      (sum, item) => sum + Number(item.price) * item.quantity,
-      0,
-    );
-
-    // 5. Crear el Order con status PENDIENTE y guardar en cascada
-    const order = new Order();
-    order.tenantId = tenantId;
-    order.status = OrderStatus.PENDIENTE;
-    order.trackingUuid = uuid();
-    order.cancellationReason = null;
-    order.total = total;
-    order.paymentMethod = dto.paymentMethod;
-    order.deliveryType = dto.deliveryType;
-    order.customer = customer;
-    order.delivery = delivery;
-    order.items = items;
-    order.notes = dto.notes ?? null;
-
-    const saved = await manager.getRepository(Order).save(order);
-    return this.toResponse(saved);
-  });
-}
+  // order.orderNumber sale de nextOrderNumber(), que bloquea la fila del tenant
+  const saved = await manager.getRepository(Order).save(order);
+  return this.toResponse(saved);
+});
 ```
 
 ### Validación real de productos
@@ -169,7 +142,7 @@ Es la misma regla que el catálogo público (`ProductsService.findAll()`, INNER 
 
 ### Cálculo del total
 
-El `total` se calcula en el servidor con un `reduce` sobre los snapshots ya copiados: `sum(Number(item.price) * item.quantity)`. **No confía en ningún precio enviado por el cliente** — el DTO (`CreateOrderDto`) solo acepta `productId` y `quantity` por item. El `total` no incluye el costo de envío (ver sección 3-bis).
+`total = subtotal + deliveryFee`. El subtotal es la suma de `price * quantity` de los snapshots, y el envío es el `deliveryFee` copiado en `Delivery` (cuenta como 0 si no hay envío o si el local no tiene un costo fijo). Se calcula siempre en el servidor: el DTO solo acepta `productId` y `quantity` por item, nunca un precio.
 
 ---
 
@@ -250,7 +223,7 @@ relations: { items: { product: true } }, // ❌ carga el producto en vivo
 - [ ] ¿`OrderItem` no tiene `tenantId` y se aísla vía `order.tenantId`?
 - [ ] ¿El servicio copia `product.name` y `product.price` al crear cada item?
 - [ ] ¿La validación del producto delega en `ProductsService.findOneForOrder()` (filtra `tenantId` + `isActive` del producto + `isActive`/`deletedAt` de su categoría)?
-- [ ] ¿El `total` se calcula en el servidor desde el snapshot (`sum(price * quantity)`)?
+- [ ] ¿El `total` se calcula en el servidor desde el snapshot (`sum(price * quantity)`) y suma el `deliveryFee`?
 - [ ] ¿Los endpoints que muestran pedidos usan `items.name` e `items.price`, no `items.product.name`?
 - [ ] ¿`Delivery.deliveryFee` se copia del tenant al crear el pedido, y solo con `deliveryType = ENVIO_DOMICILIO`?
 - [ ] ¿`productId` en `OrderItem` permite `null` para el caso de que el producto sea físicamente eliminado en el futuro?

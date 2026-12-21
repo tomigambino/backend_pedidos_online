@@ -1,3 +1,8 @@
+---
+name: tenant-isolation
+description: Aislamiento de datos entre locales con tenantId. Usar al crear o modificar entidades, consultas, rutas, controladores o DTO del backend.
+---
+
 # SKILL: Tenant Isolation (NestJS + TypeORM)
 
 ## Objetivo
@@ -38,7 +43,7 @@ export class TenantMiddleware implements NestMiddleware {
 }
 ```
 
-El middleware se aplica de forma **explícita por ruta** en `app.module.ts` (`consumer.apply(TenantMiddleware).forRoutes(...)`): menú, pedidos (alta, listado, tracking, SSE, teléfono del cliente), categorías, productos, disponibilidad y todo `/:tenant/admin/*path`. Las rutas protegidas de detalle (`:id`, `:id/status`, etc.) no lo necesitan porque el `tenantId` sale del JWT.
+El middleware se aplica de forma **explícita por ruta** en `app.module.ts` (`consumer.apply(TenantMiddleware).forRoutes(...)`): pedidos (alta, listado, tracking, SSE, teléfono del cliente), categorías, productos, disponibilidad y todo `/:tenant/admin/*path`. Las rutas protegidas de detalle (`:id`, `:id/status`, etc.) no lo necesitan porque el `tenantId` sale del JWT.
 
 ### Rutas privadas (con JWT)
 El `tenantId` se extrae **exclusivamente** del payload del JWT. Nunca del body, query params ni headers manuales — aunque el slug siga presente en la URL. El JWT puede llegar por header `Authorization: Bearer <token>` o por cookie HttpOnly `access_token`; ambos los resuelve `JwtStrategy`.
@@ -62,15 +67,15 @@ El decorador prioriza `request.user.tenantId` (JWT) sobre `request['tenantId']` 
 
 ```typescript
 // Ruta pública — tenantId desde middleware
-@Get('menu')
-getMenu(@TenantId() tenantId: string) {
+@Get() // GET /:tenant/products
+findAll(@TenantId() tenantId: string) {
   return this.productsService.findAll(tenantId);
 }
 
 // Ruta privada — tenantId desde JWT (el guard ya validó el token)
 @UseGuards(JwtAuthGuard)
-@Get('admin/orders')
-getOrders(@TenantId() tenantId: string) {
+@Get() // GET /:tenant/orders
+findAll(@TenantId() tenantId: string) {
   return this.ordersService.findAll(tenantId);
 }
 ```
@@ -169,7 +174,7 @@ Todas las rutas:  /:tenant/...   (salvo GET /, POST /auth/register,
                                  POST /auth/login, GET /auth/me)
 
 Rutas públicas:  tenantId ← slug de URL → TenantMiddleware → request['tenantId']
-                 Ejemplo: tuapp.com/donpepe/menu → slug = 'donpepe'
+                 Ejemplo: GET /donpepe/products → slug = 'donpepe'
 
 Rutas privadas:  tenantId ← payload JWT → JwtStrategy → request.user.tenantId
                  El JWT se emite en login con { userId, tenantId } adentro
@@ -203,12 +208,13 @@ Rutas privadas:  tenantId ← payload JWT → JwtStrategy → request.user.tenan
 ### Ejemplo de query del proyecto (de la documentación)
 
 ```sql
+-- tenant_id es un UUID, no el slug
 -- Los pedidos siempre se filtran por tenant
-SELECT * FROM orders WHERE tenant_id = 'donpepe';
+SELECT * FROM orders WHERE tenant_id = :tenantId;
 
 -- Los productos también
-SELECT * FROM products WHERE tenant_id = 'donpepe';
+SELECT * FROM products WHERE tenant_id = :tenantId;
 
 -- order_items no se consulta directo: se llega por el pedido ya filtrado
-SELECT * FROM order_items WHERE order_id = (SELECT id FROM orders WHERE tenant_id = 'donpepe');
+SELECT * FROM order_items WHERE order_id = (SELECT id FROM orders WHERE id = :orderId AND tenant_id = :tenantId);
 ```
