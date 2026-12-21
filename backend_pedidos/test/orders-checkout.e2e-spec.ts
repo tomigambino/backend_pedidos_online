@@ -212,6 +212,53 @@ describe('CU-01 · guard isOpen gana ante envío', () => {
   });
 });
 
+describe('whatsapp-link · código de país', () => {
+  beforeEach(async () => {
+    await resetDb({ isOpen: true });
+  });
+
+  async function getLink(phone: string) {
+    const created = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send({ ...buildOrder(), customer: { name: 'Cliente', phone } })
+      .expect(201);
+
+    return request(app.getHttpServer())
+      .get(`/${SLUG}/orders/${created.body.id}/whatsapp-link`)
+      .set(auth(token));
+  }
+
+  it.each([
+    ['11 2345 6789', '5491123456789'],
+    ['011 2345-6789', '5491123456789'],
+    ['11 15 2345 6789', '5491123456789'],
+    ['011 15 2345 6789', '5491123456789'],
+    ['9 11 2345 6789', '5491123456789'],
+    ['+54 11 2345 6789', '5491123456789'],
+    ['+54 9 11 2345 6789', '5491123456789'],
+    ['5491123456789', '5491123456789'],
+    ['0351 15 234 5678', '5493512345678'],
+    ['2966 15 456789', '5492966456789'],
+    ['+598 99 123 456', '59899123456'],
+    ['59899123456', '59899123456'],
+  ])('%s → wa.me/%s', async (phone, expected) => {
+    const res = await getLink(phone);
+
+    expect(res.status).toBe(200);
+    expect(res.body.url.split('?')[0]).toBe(`https://wa.me/${expected}`);
+  });
+
+  it.each(['2345 6789', '15 2345 6789', '+54 9 11 2345 6'])(
+    'rechaza con 400 un número sin área o incompleto: %s',
+    async (phone) => {
+      const res = await getLink(phone);
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/código de área/);
+    },
+  );
+});
+
 describe('CU-01 · tarjeta débito no aplica a envío', () => {
   beforeEach(async () => {
     await resetDb({ isOpen: true });

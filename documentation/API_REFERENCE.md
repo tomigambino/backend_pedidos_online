@@ -570,7 +570,7 @@ Genera un enlace de WhatsApp con el resumen del pedido para notificar al cliente
 **Respuesta:**
 ```json
 {
-  "url": "https://wa.me/541155551234?text=...",
+  "url": "https://wa.me/5491155551234?text=...",
   "message": "¡Hola Juan! Tu pedido #A1B2C3D4 en Mi Tienda está pendiente. Seguilo en tiempo real acá: http://localhost:3000/mi-tienda/pedido/<trackingUuid>. ..."
 }
 ```
@@ -578,7 +578,9 @@ Genera un enlace de WhatsApp con el resumen del pedido para notificar al cliente
 > Devuelve tanto el `url` como el `message` (enlace armado y texto sin codificar).
 > Si el pedido es `TRANSFERENCIA` y el tenant tiene cargados `cbu`, `alias`, `accountHolder` y `bank`,
 > el mensaje incluye además los datos bancarios y el monto a pagar.
-> Si el cliente no tiene teléfono registrado, devuelve `400`.
+> El teléfono se normaliza al formato de wa.me: a los números argentinos se les agrega `549` y se les
+> quita el `0` y el `15`. Los extranjeros se respetan como vienen.
+> Si el cliente no tiene teléfono registrado, o al número le falta el código de área, devuelve `400`.
 
 ---
 
