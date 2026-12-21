@@ -105,7 +105,8 @@ export class OrdersController {
     return this.ordersService.updatePayment(id, tenantId, dto.paid);
   }
 
-  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  // Sin límite propio: la página la pide el servidor de Next, así que todos los
+  // clientes llegan con la misma IP. El uuid no se puede adivinar.
   @Get(':uuid/track')
   track(
     @Param('uuid', ParseUUIDPipe) uuid: string,
