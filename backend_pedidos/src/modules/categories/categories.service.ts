@@ -64,7 +64,12 @@ export class CategoriesService {
       .limit(limit);
 
     const [rawData, total] = await Promise.all([
-      queryBuilder.getRawMany(),
+      queryBuilder.getRawMany<{
+        id: string;
+        name: string;
+        product_count: string;
+        is_active: boolean;
+      }>(),
       this.categoryRepo.count({
         where: { tenantId, ...(onlyActive && { isActive: true }) },
       }),
@@ -115,7 +120,9 @@ export class CategoriesService {
       const repo = manager.getRepository(Category);
       const own = await repo.countBy({ id: In(ids), tenantId });
       if (own !== ids.length) {
-        throw new BadRequestException('El orden incluye elementos inexistentes');
+        throw new BadRequestException(
+          'El orden incluye elementos inexistentes',
+        );
       }
       for (const [position, id] of ids.entries()) {
         await repo.update({ id, tenantId }, { position });

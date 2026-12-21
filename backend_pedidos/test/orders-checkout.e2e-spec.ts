@@ -145,7 +145,11 @@ describe('CU-01 · local abierto acepta pedidos', () => {
 
 describe('CU-01 · total incluye envío fijo', () => {
   beforeEach(async () => {
-    await resetDb({ isOpen: true, deliveryCostEnabled: true, deliveryCost: DELIVERY_FEE });
+    await resetDb({
+      isOpen: true,
+      deliveryCostEnabled: true,
+      deliveryCost: DELIVERY_FEE,
+    });
   });
 
   it('RETIRO_LOCAL no suma envío', async () => {
@@ -176,7 +180,11 @@ describe('CU-01 · total incluye envío fijo', () => {
 
 describe('CU-01 · envío sin costo configurado', () => {
   beforeEach(async () => {
-    await resetDb({ isOpen: true, deliveryCostEnabled: false, deliveryCost: null });
+    await resetDb({
+      isOpen: true,
+      deliveryCostEnabled: false,
+      deliveryCost: null,
+    });
   });
 
   it('ENVIO_DOMICILIO no suma envío y queda fee null', async () => {
@@ -197,7 +205,11 @@ describe('CU-01 · envío sin costo configurado', () => {
 
 describe('CU-01 · guard isOpen gana ante envío', () => {
   beforeEach(async () => {
-    await resetDb({ isOpen: false, deliveryCostEnabled: true, deliveryCost: DELIVERY_FEE });
+    await resetDb({
+      isOpen: false,
+      deliveryCostEnabled: true,
+      deliveryCost: DELIVERY_FEE,
+    });
   });
 
   it('rechaza ENVIO_DOMICILIO aunque haya costo de envío', async () => {

@@ -44,8 +44,12 @@ function auth(token: string) {
 }
 
 async function seed(): Promise<Fixture> {
-  const tenantA = await seedTenant(app, SLUG_A, 'Tenant A', { alwaysOpen: true });
-  const tenantB = await seedTenant(app, SLUG_B, 'Tenant B', { alwaysOpen: true });
+  const tenantA = await seedTenant(app, SLUG_A, 'Tenant A', {
+    alwaysOpen: true,
+  });
+  const tenantB = await seedTenant(app, SLUG_B, 'Tenant B', {
+    alwaysOpen: true,
+  });
   const userA = await seedUser(app, tenantA, 'dueño-a@tenant.test');
 
   const catVisibleA = await seedCategory(app, tenantA, 'Visible A');
@@ -228,9 +232,7 @@ describe('Visibilidad pública', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.total).toBe(3);
-      expect(
-        res.body.data.map((c: { id: string }) => c.id).sort(),
-      ).toEqual(
+      expect(res.body.data.map((c: { id: string }) => c.id).sort()).toEqual(
         [
           fixture.catVisibleA,
           fixture.catActiveWithInactiveProdA,

@@ -99,9 +99,13 @@ describe('Hora estimada', () => {
     const confirmed = await confirm(id, 30).expect(200);
     expect(confirmed.body.estimatedReadyAt).toBe(inMinutes(30));
 
-    const later = await patch(`${id}/estimated-time`, { addMinutes: 10 }).expect(200);
+    const later = await patch(`${id}/estimated-time`, {
+      addMinutes: 10,
+    }).expect(200);
     expect(later.body.estimatedReadyAt).toBe(inMinutes(40));
-    const sooner = await patch(`${id}/estimated-time`, { addMinutes: -5 }).expect(200);
+    const sooner = await patch(`${id}/estimated-time`, {
+      addMinutes: -5,
+    }).expect(200);
     expect(sooner.body.estimatedReadyAt).toBe(inMinutes(35));
   });
 
@@ -111,7 +115,9 @@ describe('Hora estimada', () => {
     await confirm(id, 10).expect(200);
 
     freezeTime(inMinutes(25));
-    const res = await patch(`${id}/estimated-time`, { addMinutes: 10 }).expect(200);
+    const res = await patch(`${id}/estimated-time`, { addMinutes: 10 }).expect(
+      200,
+    );
     expect(res.body.estimatedReadyAt).toBe(inMinutes(35));
   });
 

@@ -24,9 +24,13 @@ describe('buildTrackingStream', () => {
     changes$.next();
     changes$.next();
 
-    expect((await events).map((e) => (e.data as TrackingUpdate).status)).toEqual(
-      [OrderStatus.PENDIENTE, OrderStatus.LISTO, OrderStatus.ENTREGADO],
-    );
+    expect(
+      (await events).map((e) => (e.data as TrackingUpdate).status),
+    ).toEqual([
+      OrderStatus.PENDIENTE,
+      OrderStatus.LISTO,
+      OrderStatus.ENTREGADO,
+    ]);
   });
 
   it('manda señales mientras no hay cambios', async () => {

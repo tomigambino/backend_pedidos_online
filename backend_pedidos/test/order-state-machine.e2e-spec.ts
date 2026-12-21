@@ -35,8 +35,12 @@ function auth(token: string) {
 }
 
 async function seed(): Promise<Fixture> {
-  const tenantA = await seedTenant(app, SLUG_A, 'Tenant A', { alwaysOpen: true });
-  const tenantB = await seedTenant(app, SLUG_B, 'Tenant B', { alwaysOpen: true });
+  const tenantA = await seedTenant(app, SLUG_A, 'Tenant A', {
+    alwaysOpen: true,
+  });
+  const tenantB = await seedTenant(app, SLUG_B, 'Tenant B', {
+    alwaysOpen: true,
+  });
 
   const userA = await seedUser(app, tenantA, 'dueño-a@tenant.test');
   const userB = await seedUser(app, tenantB, 'dueño-b@tenant.test');

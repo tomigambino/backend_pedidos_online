@@ -26,13 +26,16 @@ export function buildTrackingStream(
   const updates$ = changes$.pipe(
     startWith(undefined),
     concatMap(load),
-    map((data) => ({ data, isLast: TERMINAL_STATES.includes(data.status) })),
+    map((data) => ({
+      event: { data },
+      isLast: TERMINAL_STATES.includes(data.status),
+    })),
   );
   const heartbeat$ = interval(heartbeatMs).pipe(
-    map(() => ({ type: 'ping', data: '', isLast: false })),
+    map(() => ({ event: { type: 'ping', data: '' }, isLast: false })),
   );
   return merge(updates$, heartbeat$).pipe(
-    takeWhile((event) => !event.isLast, true),
-    map(({ isLast: _isLast, ...event }) => event),
+    takeWhile(({ isLast }) => !isLast, true),
+    map(({ event }) => event),
   );
 }

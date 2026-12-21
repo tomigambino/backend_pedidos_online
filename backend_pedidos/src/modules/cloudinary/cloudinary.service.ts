@@ -18,7 +18,9 @@ export class CloudinaryService {
         { folder },
         (error, result) => {
           if (error || !result) {
-            reject(error ?? new Error('Cloudinary no devolvió resultado'));
+            reject(
+              new Error(error?.message ?? 'Cloudinary no devolvió resultado'),
+            );
             return;
           }
           resolve(result.secure_url);

@@ -115,10 +115,7 @@ export class ProductsService {
     if (dto.name !== undefined) product.name = dto.name;
     if (dto.description !== undefined) product.description = dto.description;
     if (dto.price !== undefined) product.price = dto.price;
-    if (
-      dto.categoryId !== undefined &&
-      dto.categoryId !== product.categoryId
-    ) {
+    if (dto.categoryId !== undefined && dto.categoryId !== product.categoryId) {
       product.categoryId = dto.categoryId;
       product.position = await this.nextPosition(dto.categoryId, tenantId);
     }
@@ -153,7 +150,9 @@ export class ProductsService {
       const repo = manager.getRepository(Product);
       const own = await repo.countBy({ id: In(ids), tenantId });
       if (own !== ids.length) {
-        throw new BadRequestException('El orden incluye elementos inexistentes');
+        throw new BadRequestException(
+          'El orden incluye elementos inexistentes',
+        );
       }
       for (const [position, id] of ids.entries()) {
         await repo.update({ id, tenantId }, { position });

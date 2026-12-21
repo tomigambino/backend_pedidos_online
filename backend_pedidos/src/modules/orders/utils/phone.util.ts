@@ -27,7 +27,11 @@ export function toWhatsappNumber(phone: string): string | null {
 
   if (/^(11|[23]\d)\d{8}$/.test(national)) return `549${national}`;
   // Sin "+", pero con largo de número extranjero que ya trae código de país.
-  if (!digits.startsWith('54') && !digits.startsWith('0') && digits.length > 10) {
+  if (
+    !digits.startsWith('54') &&
+    !digits.startsWith('0') &&
+    digits.length > 10
+  ) {
     return digits;
   }
   return null;

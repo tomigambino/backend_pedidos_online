@@ -1,4 +1,3 @@
-/* eslint-disable */
 /**
  * QA de los límites de upload: 5 MB por archivo y MIME jpeg/png/webp.
  *

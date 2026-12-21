@@ -70,9 +70,9 @@ describe('Autenticación', () => {
       const cookie = accessCookie(res);
       expect(cookie).toMatch(/^access_token=eyJ/);
 
-      const setCookie = (
-        res.headers['set-cookie'] as unknown as string[]
-      ).join(';');
+      const setCookie = (res.headers['set-cookie'] as unknown as string[]).join(
+        ';',
+      );
       expect(setCookie).toContain('HttpOnly');
       expect(setCookie).toContain('SameSite=Lax');
     });
@@ -267,7 +267,9 @@ describe('Autenticación', () => {
         .expect(201);
       await request(app.getHttpServer())
         .post('/auth/register')
-        .send(registerBody({ email: 'DUENIO@negocio.test', tenantSlug: 'otro' }))
+        .send(
+          registerBody({ email: 'DUENIO@negocio.test', tenantSlug: 'otro' }),
+        )
         .expect(400);
     });
 

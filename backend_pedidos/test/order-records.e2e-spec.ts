@@ -140,7 +140,9 @@ describe('Origen e historial de estados', () => {
 
   it('registra cada cambio con su usuario, y no los rechazados', async () => {
     const { body } = await postOrder().expect(201);
-    await adminPatch(`${body.id}/status`, { status: 'EN_PREPARACION' }).expect(200);
+    await adminPatch(`${body.id}/status`, { status: 'EN_PREPARACION' }).expect(
+      200,
+    );
     await adminPatch(`${body.id}/status`, { status: 'PENDIENTE' }).expect(400);
     await adminPatch(`${body.id}/status`, { status: 'LISTO' }).expect(200);
 
@@ -155,17 +157,25 @@ describe('Origen e historial de estados', () => {
 
 describe('Pago', () => {
   it('se marca y se desmarca desde el panel', async () => {
-    const { body } = await postOrder({ paymentMethod: 'TRANSFERENCIA' }).expect(201);
+    const { body } = await postOrder({ paymentMethod: 'TRANSFERENCIA' }).expect(
+      201,
+    );
     expect(body.paidAt).toBeNull();
 
-    const paid = await adminPatch(`${body.id}/payment`, { paid: true }).expect(200);
+    const paid = await adminPatch(`${body.id}/payment`, { paid: true }).expect(
+      200,
+    );
     expect(Date.parse(paid.body.paidAt)).not.toBeNaN();
 
     // Marcarlo otra vez no cambia la fecha.
-    const again = await adminPatch(`${body.id}/payment`, { paid: true }).expect(200);
+    const again = await adminPatch(`${body.id}/payment`, { paid: true }).expect(
+      200,
+    );
     expect(again.body.paidAt).toBe(paid.body.paidAt);
 
-    const undone = await adminPatch(`${body.id}/payment`, { paid: false }).expect(200);
+    const undone = await adminPatch(`${body.id}/payment`, {
+      paid: false,
+    }).expect(200);
     expect(undone.body.paidAt).toBeNull();
   });
 
@@ -174,7 +184,9 @@ describe('Pago', () => {
       `UPDATE tenants SET cbu = '1', alias = 'a.b', account_holder = 'T', bank = 'B' WHERE slug = $1`,
       [SLUG],
     );
-    const { body } = await postOrder({ paymentMethod: 'TRANSFERENCIA' }).expect(201);
+    const { body } = await postOrder({ paymentMethod: 'TRANSFERENCIA' }).expect(
+      201,
+    );
     const message = async () => {
       const res = await request(app.getHttpServer())
         .get(`/${SLUG}/orders/${body.id}/whatsapp-link`)

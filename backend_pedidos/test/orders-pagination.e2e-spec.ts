@@ -88,9 +88,9 @@ describe('Paginación de GET /:tenant/orders', () => {
   it('el límite cuenta pedidos y no filas: cada uno llega con todos sus productos', async () => {
     const res = await getPage(1, 10);
 
-    expect(
-      (res.body.data as ListedOrder[]).map((o) => o.items.length),
-    ).toEqual(Array(10).fill(3));
+    expect((res.body.data as ListedOrder[]).map((o) => o.items.length)).toEqual(
+      Array(10).fill(3),
+    );
   });
 
   it('una página posterior a la última llega vacía y conserva el total', async () => {

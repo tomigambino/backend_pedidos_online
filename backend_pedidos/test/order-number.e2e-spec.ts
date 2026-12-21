@@ -142,7 +142,10 @@ describe('Número de pedido', () => {
 
       const responses = await Promise.all(
         Array.from({ length: total }, (_, i) =>
-          postOrder(local).set('X-Forwarded-For', `10.0.0.${Math.floor(i / 5)}`),
+          postOrder(local).set(
+            'X-Forwarded-For',
+            `10.0.0.${Math.floor(i / 5)}`,
+          ),
         ),
       );
 
@@ -272,7 +275,9 @@ describe('Número de pedido', () => {
 
       const list = await adminGet(local, `?${q}`).expect(200);
       expect(
-        list.body.data.map((o: { customer: { name: string } }) => o.customer.name),
+        list.body.data.map(
+          (o: { customer: { name: string } }) => o.customer.name,
+        ),
       ).toEqual(names);
       expect(list.body.total).toBe(names.length);
       for (const order of list.body.data) {
@@ -296,7 +301,9 @@ describe('Número de pedido', () => {
           .sort(),
       ).toEqual(['Beto', 'Mesa 101']);
 
-      const none = await adminGet(local, '?search=101&status=LISTO').expect(200);
+      const none = await adminGet(local, '?search=101&status=LISTO').expect(
+        200,
+      );
       expect(none.body.total).toBe(0);
     });
 

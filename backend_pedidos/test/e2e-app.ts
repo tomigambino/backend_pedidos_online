@@ -278,7 +278,7 @@ export async function seedException(
       isOpen,
       isOpen ? openingTime : null,
       isOpen ? closingTime : null,
-      isOpen ? maxOrderTime ?? null : null,
+      isOpen ? (maxOrderTime ?? null) : null,
     ],
   );
   return id;

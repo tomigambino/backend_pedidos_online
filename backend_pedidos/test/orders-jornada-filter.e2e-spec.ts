@@ -1,5 +1,4 @@
 import { INestApplication } from '@nestjs/common';
-import { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import {
   closeE2eApp,
@@ -77,8 +76,12 @@ describe('Filtro de pedidos por jornada actual', () => {
         await seedSchedule(app, tenantId, day, '22:00', '01:00');
       }
     }
-    const seed = (who: Local, at: string, customerName: string, status?: string) =>
-      seedOrderAt(app, who.tenantId, `${at}${AR}`, { customerName, status });
+    const seed = (
+      who: Local,
+      at: string,
+      customerName: string,
+      status?: string,
+    ) => seedOrderAt(app, who.tenantId, `${at}${AR}`, { customerName, status });
 
     await seed(local, '2026-10-22T00:30:00', 'miercoles 00:30');
     await seed(local, '2026-10-22T23:30:00', 'jueves 23:30', 'LISTO');
