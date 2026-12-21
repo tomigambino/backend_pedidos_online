@@ -76,8 +76,8 @@
 - [x] [Baja] Copia vieja de la documentación en la carpeta principal — **Resuelto**: pasó a la carpeta `archivo/`.
 - [ ] [Baja] Frontend: la tarjeta del pedido en el panel (`OrderCard.tsx`) no muestra las instrucciones de entrega (`delivery.notes`). El seguimiento, la comanda y el recibo sí.
 - [ ] [Baja] Frontend: falta la UI para configurar `maxOrderTime` (hora tope de pedidos) en horarios y excepciones. Mientras tanto se calcula como el cierre menos la demora.
-- [ ] [Media] El menú público y el panel piden hasta 100 productos (`getProducts` y `getProductsAdmin`). Un local con más no vería el resto. Hay que pedir todas las páginas.
-- [ ] [Baja] Frontend: la tarjeta del pedido en el panel no muestra la dirección ni el teléfono del cliente. Están en la comanda y el recibo.
+- [x] [Media] El menú público y el panel mostraban hasta 100 productos — **Resuelto** en el frontend: `fetchAllPages` trae todas las páginas.
+- [x] [Baja] La tarjeta del pedido en el panel no mostraba la dirección ni el teléfono — **Resuelto**.
 - [ ] [Baja] `order_adjustments` y `order_status_history` se guardan, pero ninguna pantalla los usa todavía.
 - [ ] [Baja] `npm audit` del backend: quedan 2 avisos moderados que dependen de pasar a TypeORM 1.
 - [ ] [Media] Frontend: Normalizar el diseño y layout de las cards (productos/pedidos) para garantizar uniformidad visual y evitar variaciones de altura o desalineaciones según el contenido o la cantidad de información de cada una.
