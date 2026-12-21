@@ -292,7 +292,10 @@ export class OrdersService {
     }
     await this.applyListFilters(qb, tenantId, query);
 
+    // El id desempata: sin él, dos pedidos del mismo instante podrían repetirse
+    // en una página y faltar en otra.
     qb.orderBy('order.createdAt', 'DESC')
+      .addOrderBy('order.id', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
 

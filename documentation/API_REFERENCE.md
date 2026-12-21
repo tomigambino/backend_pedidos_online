@@ -455,7 +455,7 @@ Crea un pedido. **No requiere JWT.**
 
 ### `GET /:tenant/orders` 🔒
 
-Lista todos los pedidos (paginados, más recientes primero).
+Lista todos los pedidos (paginados, más recientes primero; a igual `createdAt`, desempata el `id`).
 
 | Query | Tipo | Descripción |
 |-------|------|-------------|
