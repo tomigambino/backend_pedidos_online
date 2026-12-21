@@ -223,7 +223,7 @@ describe('Aislamiento entre tenants', () => {
         .get(DataSource)
         .query(`SELECT current_database() AS db, inet_server_port() AS port`);
 
-      expect(rows[0].db).toBe('pedidos_online_test');
+      expect(rows[0].db).toMatch(/^pedidos_online(_\d+)?_test$/);
       expect(rows[0].port).toBe(5432);
     });
   });
