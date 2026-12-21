@@ -9,6 +9,6 @@
   "transformIgnorePatterns": ["node_modules/(?!uuid)"],
   "testTimeout": 30000,
   "globalSetup": "./global-setup.ts",
-  "maxWorkers": 3,
+  "maxWorkers": 4,
   "forceExit": true
 }
