@@ -24,7 +24,7 @@ export class TenantsService {
       logo?: Express.Multer.File[];
       banner?: Express.Multer.File[];
     },
-  ): Promise<Tenant> {
+  ): Promise<TenantConfigResponseDto> {
     const tenant = await this.findOneOrFail(tenantId);
     if (dto.name !== undefined) tenant.name = dto.name;
     if (dto.primaryColor !== undefined) tenant.primaryColor = dto.primaryColor;
@@ -67,7 +67,8 @@ export class TenantsService {
         folder,
       );
     }
-    return this.tenantRepo.save(tenant);
+    await this.tenantRepo.save(tenant);
+    return this.getConfig(tenantId);
   }
 
   async getConfig(tenantId: string): Promise<TenantConfigResponseDto> {
@@ -102,7 +103,7 @@ export class TenantsService {
   async removeBrandingImage(
     tenantId: string,
     field: 'logo' | 'banner',
-  ): Promise<Tenant> {
+  ): Promise<TenantConfigResponseDto> {
     const tenant = await this.findOneOrFail(tenantId);
     if (field === 'logo' && tenant.logo) {
       await this.cloudinaryService.deleteImage(tenant.logo);
@@ -111,7 +112,8 @@ export class TenantsService {
       await this.cloudinaryService.deleteImage(tenant.banner);
       tenant.banner = null;
     }
-    return this.tenantRepo.save(tenant);
+    await this.tenantRepo.save(tenant);
+    return this.getConfig(tenantId);
   }
 
   private async findOneOrFail(tenantId: string): Promise<Tenant> {
