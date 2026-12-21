@@ -13,7 +13,8 @@ export class TenantConfigResponseDto {
   isOpen: boolean;
   deliveryCostEnabled: boolean;
   deliveryCost: number | null;
-  minimumDeliveryTime: number;
+  pickupDelayMinutes: number;
+  deliveryDelayMinutes: number;
   schedule: {
     regular: RegularScheduleResponseDto[];
     exceptions: ExceptionResponseDto[];

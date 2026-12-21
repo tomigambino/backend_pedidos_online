@@ -155,32 +155,43 @@ export async function seedTenant(
   slug: string,
   name: string,
   overrides?: {
-    minimumDeliveryTime?: number;
+    // Misma demora para retiro y para envío, salvo que se aclare la de envío.
+    delayMinutes?: number;
+    deliveryDelayMinutes?: number;
+    // Turno de todo el día, todos los días: "lo antes posible" siempre entra.
+    alwaysOpen?: boolean;
     isOpen?: boolean;
     deliveryCostEnabled?: boolean;
     deliveryCost?: number | null;
   },
 ): Promise<string> {
   const id = randomUUID();
-  const minimumDeliveryTime = overrides?.minimumDeliveryTime ?? 0;
+  const pickupDelay = overrides?.delayMinutes ?? 0;
+  const deliveryDelay = overrides?.deliveryDelayMinutes ?? pickupDelay;
   const isOpen = overrides?.isOpen ?? true;
   const deliveryCostEnabled = overrides?.deliveryCostEnabled ?? false;
   const deliveryCost = overrides?.deliveryCost ?? null;
   await app.get(DataSource).query(
     `INSERT INTO tenants
-       (id, slug, name, is_open, minimum_delivery_time,
+       (id, slug, name, is_open, pickup_delay_minutes, delivery_delay_minutes,
         delivery_cost_enabled, delivery_cost)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [
       id,
       slug,
       name,
       isOpen,
-      minimumDeliveryTime,
+      pickupDelay,
+      deliveryDelay,
       deliveryCostEnabled,
       deliveryCost,
     ],
   );
+  if (overrides?.alwaysOpen) {
+    for (let day = 1; day <= 7; day++) {
+      await seedSchedule(app, id, day, '00:00', '23:59');
+    }
+  }
   return id;
 }
 

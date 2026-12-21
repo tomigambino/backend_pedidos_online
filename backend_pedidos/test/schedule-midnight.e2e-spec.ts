@@ -31,10 +31,10 @@ let app: INestApplication;
 
 async function seedBase(
   slug: string,
-  minimumDeliveryTime = 30,
+  delayMinutes = 30,
 ): Promise<{ tenantId: string; token: string; productId: string }> {
   const tenantId = await seedTenant(app, slug, `Tenant ${slug}`, {
-    minimumDeliveryTime,
+    delayMinutes,
   });
   const userId = await seedUser(app, tenantId, `owner-${slug}@midnight.test`);
   const categoryId = await seedCategory(app, tenantId, 'Cat');
@@ -283,7 +283,7 @@ describe('03 · solapamientos', () => {
 });
 
 describe('04 · resolución del turno objetivo y desired', () => {
-  it('cierre inclusivo: desired exacto en maxOrderTime → 201, +1 min → 400', async () => {
+  it('cierre inclusivo: desired exacto en el cierre → 201, +1 min → 400', async () => {
     const { tenantId, productId } = await seedBase('mid-04a', 0);
     await seedSchedule(app, tenantId, 5, '20:00', '02:00');
     freezeTime(`2026-10-16T22:00:00${AR}`);
@@ -292,13 +292,24 @@ describe('04 · resolución del turno objetivo y desired', () => {
     await postOrder('mid-04a', productId, `2026-10-17T02:01:00${AR}`).expect(400);
   });
 
-  it('con minimumDeliveryTime 30: desired 01:30 → 201, 01:31 → 400', async () => {
+  it('la demora no recorta el horario programable: se elige hasta el cierre', async () => {
     const { tenantId, productId } = await seedBase('mid-04b', 30);
     await seedSchedule(app, tenantId, 5, '20:00', '02:00');
     freezeTime(`2026-10-16T22:00:00${AR}`);
 
-    await postOrder('mid-04b', productId, `2026-10-17T01:30:00${AR}`).expect(201);
-    await postOrder('mid-04b', productId, `2026-10-17T01:31:00${AR}`).expect(400);
+    await postOrder('mid-04b', productId, `2026-10-17T02:00:00${AR}`).expect(201);
+    await postOrder('mid-04b', productId, `2026-10-17T02:01:00${AR}`).expect(400);
+  });
+
+  it('se puede pedir hasta el cierre menos la demora, también de madrugada', async () => {
+    const { tenantId, productId } = await seedBase('mid-04j', 30);
+    await seedSchedule(app, tenantId, 5, '20:00', '02:00');
+
+    freezeTime(`2026-10-17T01:30:00${AR}`);
+    await postOrder('mid-04j', productId).expect(201);
+    await postOrder('mid-04j', productId, `2026-10-17T02:00:00${AR}`).expect(201);
+    freezeTime(`2026-10-17T01:31:00${AR}`);
+    await postOrder('mid-04j', productId).expect(400);
   });
 
   it('viernes 22:00 con turno 20:00-02:00 y desired sábado 01:00 → 201', async () => {
@@ -337,7 +348,7 @@ describe('04 · resolución del turno objetivo y desired', () => {
     await postOrder('mid-04f', productId, `2026-12-25T01:15:00${AR}`).expect(201);
   });
 
-  it('excepción abierta 20:00-02:00 sin maxOrderTime aplica el fallback de 30 min', async () => {
+  it('excepción abierta 20:00-02:00 sin maxOrderTime se programa hasta el cierre', async () => {
     const { tenantId, productId } = await seedBase('mid-b1', 30);
     await seedException(app, tenantId, '2026-12-24', true, '20:00', '02:00');
 
@@ -350,12 +361,12 @@ describe('04 · resolución del turno objetivo y desired', () => {
 
     freezeTime(`2026-12-24T22:00:00${AR}`);
 
-    await postOrder('mid-b1', productId, `2026-12-25T01:30:00${AR}`).expect(201);
+    await postOrder('mid-b1', productId, `2026-12-25T02:00:00${AR}`).expect(201);
 
-    await postOrder('mid-b1', productId, `2026-12-25T01:31:00${AR}`)
+    await postOrder('mid-b1', productId, `2026-12-25T02:01:00${AR}`)
       .expect(400)
       .expect((res) => {
-        expect(res.body.message).toMatch(/entre 20:00 y 01:30/);
+        expect(res.body.message).toMatch(/entre 20:00 y 02:00/);
       });
   });
 

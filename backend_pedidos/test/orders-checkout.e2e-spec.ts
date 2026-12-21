@@ -36,7 +36,10 @@ type TenantOverrides = {
 };
 
 async function seedBase(overrides: TenantOverrides = {}): Promise<void> {
-  tenantId = await seedTenant(app, SLUG, 'Tenant Checkout', overrides);
+  tenantId = await seedTenant(app, SLUG, 'Tenant Checkout', {
+    alwaysOpen: true,
+    ...overrides,
+  });
   userId = await seedUser(app, tenantId, 'owner@checkout.test');
   categoryId = await seedCategory(app, tenantId, 'Cat');
   productId = await seedProduct(

@@ -8,6 +8,10 @@ import {
 } from 'typeorm';
 
 @Check('CHK_tenants_delivery_cost', '"delivery_cost" >= 0')
+@Check(
+  'CHK_tenants_delays',
+  '"pickup_delay_minutes" >= 0 AND "delivery_delay_minutes" >= 0',
+)
 @Entity('tenants')
 export class Tenant {
   @PrimaryGeneratedColumn('uuid')
@@ -49,8 +53,12 @@ export class Tenant {
   })
   deliveryCost: number;
 
-  @Column({ name: 'minimum_delivery_time', type: 'int', default: 0 })
-  minimumDeliveryTime: number;
+  // Demoras habituales en minutos. En 0 no se le muestra ninguna al cliente.
+  @Column({ name: 'pickup_delay_minutes', type: 'int', default: 0 })
+  pickupDelayMinutes: number;
+
+  @Column({ name: 'delivery_delay_minutes', type: 'int', default: 0 })
+  deliveryDelayMinutes: number;
 
   @Column({ nullable: true })
   description: string;

@@ -42,7 +42,9 @@ describe('Enlace de seguimiento en el mensaje de WhatsApp', () => {
     ['https://pedidos.example.test/', 'con barra final'],
   ])('usa APP_URL %s (%s)', async (appUrl) => {
     const slug = 'wa-local';
-    const tenantId = await seedTenant(app, slug, 'Local WhatsApp');
+    const tenantId = await seedTenant(app, slug, 'Local WhatsApp', {
+      alwaysOpen: true,
+    });
     const userId = await seedUser(app, tenantId, 'owner@wa.test');
     const categoryId = await seedCategory(app, tenantId, 'Cat');
     const productId = await seedProduct(app, tenantId, categoryId, 'Producto');

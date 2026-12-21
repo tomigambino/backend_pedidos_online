@@ -42,8 +42,10 @@ export class TenantsService {
     if (dto.deliveryCostEnabled !== undefined)
       tenant.deliveryCostEnabled = dto.deliveryCostEnabled;
     if (dto.deliveryCost !== undefined) tenant.deliveryCost = dto.deliveryCost;
-    if (dto.minimumDeliveryTime !== undefined)
-      tenant.minimumDeliveryTime = dto.minimumDeliveryTime;
+    if (dto.pickupDelayMinutes !== undefined)
+      tenant.pickupDelayMinutes = dto.pickupDelayMinutes;
+    if (dto.deliveryDelayMinutes !== undefined)
+      tenant.deliveryDelayMinutes = dto.deliveryDelayMinutes;
     const folder = `pedilo/${tenant.slug}/branding/`;
     const logo = files?.logo?.[0];
     const banner = files?.banner?.[0];
@@ -87,7 +89,8 @@ export class TenantsService {
       isOpen: tenant.isOpen,
       deliveryCostEnabled: tenant.deliveryCostEnabled,
       deliveryCost: tenant.deliveryCost ? Number(tenant.deliveryCost) : null,
-      minimumDeliveryTime: tenant.minimumDeliveryTime,
+      pickupDelayMinutes: tenant.pickupDelayMinutes,
+      deliveryDelayMinutes: tenant.deliveryDelayMinutes,
       schedule: { regular, exceptions },
     };
   }

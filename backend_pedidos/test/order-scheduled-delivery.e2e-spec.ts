@@ -65,7 +65,7 @@ function normalizeHHmm(value: string): string {
 
 async function seedBase(): Promise<void> {
   tenantId = await seedTenant(app, SLUG, 'Tenant Scheduled', {
-    minimumDeliveryTime: 30,
+    delayMinutes: 30,
   });
   userId = await seedUser(app, tenantId, 'owner@scheduled.test');
   categoryId = await seedCategory(app, tenantId, 'Cat');
@@ -93,13 +93,13 @@ afterAll(async () => {
 });
 
 describe('Horario de entrega deseado (sin schedules)', () => {
-  it('crea pedido sin desiredDeliveryTime y devuelve null', async () => {
+  it('sin turnos no acepta "lo antes posible"', async () => {
     const res = await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
       .send(buildOrder())
-      .expect(201);
+      .expect(400);
 
-    expect(res.body.desiredDeliveryTime).toBeNull();
+    expect(res.body.message).toMatch(/fuera de su horario/);
   });
 
   it('rechaza desiredDeliveryTime cuando el tenant no tiene schedules', async () => {
@@ -156,15 +156,59 @@ describe('Horario de entrega deseado (con regular_schedules)', () => {
     expect(res.body.desiredDeliveryTime).toBe(new Date(desired).toISOString());
   });
 
-  it('rechaza desiredDeliveryTime después de maxOrderTime (21:30)', async () => {
+  it('después de maxOrderTime (21:30) ya no se puede pedir', async () => {
+    freezeTime(arIso(MONDAY, 21, 30));
+    const last = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(buildOrder())
+      .expect(201);
+    expect(last.body.desiredDeliveryTime).toBeNull();
+
+    freezeTime(arIso(MONDAY, 21, 31));
+    for (const order of [
+      buildOrder(),
+      buildOrder({ desiredDeliveryTime: arIso(MONDAY, 22) }),
+    ]) {
+      await request(app.getHttpServer())
+        .post(`/${SLUG}/orders`)
+        .send(order)
+        .expect(400);
+    }
+  });
+
+  it('antes de abrir no acepta "lo antes posible", pero sí programar', async () => {
+    freezeTime(arIso(MONDAY, 8, 59));
+    await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(buildOrder())
+      .expect(400)
+      .expect((res) => {
+        expect(res.body.message).toMatch(/fuera de su horario/);
+      });
+    await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 13) }))
+      .expect(201);
+  });
+
+  it('el panel puede cargar "lo antes posible" fuera del turno', async () => {
+    freezeTime(arIso(MONDAY, 22, 30));
+    await request(app.getHttpServer())
+      .post(`/${SLUG}/orders/admin`)
+      .set(auth(token))
+      .send(buildOrder())
+      .expect(201);
+  });
+
+  it('rechaza desiredDeliveryTime después del cierre (22:00)', async () => {
     freezeTime(arIso(MONDAY, 10));
 
     await request(app.getHttpServer())
       .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 22) }))
+      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 22, 15) }))
       .expect(400)
       .expect((res) => {
-        expect(res.body.message).toMatch(/entre 09:00 y 21:30/);
+        expect(res.body.message).toMatch(/entre 09:00 y 22:00/);
       });
   });
 
@@ -178,7 +222,7 @@ describe('Horario de entrega deseado (con regular_schedules)', () => {
       .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 7) }))
       .expect(400)
       .expect((res) => {
-        expect(res.body.message).toMatch(/entre 09:00 y 21:30/);
+        expect(res.body.message).toMatch(/entre 09:00 y 22:00/);
       });
   });
 
@@ -197,33 +241,41 @@ describe('Horario de entrega deseado (con regular_schedules)', () => {
   });
 });
 
-describe('Horario de entrega deseado (default maxOrderTime = closingTime - minDeliveryTime)', () => {
+describe('Cierre con demora distinta para retiro y envío', () => {
+  // Cierra 23:30. Retiro 15 minutos, envío 45.
+  const order = (deliveryType: string, desiredDeliveryTime?: string) =>
+    request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send({
+        ...buildOrder({ deliveryType, desiredDeliveryTime }),
+        ...(deliveryType === 'ENVIO_DOMICILIO' && { address: 'Calle Falsa 1' }),
+      });
+
   beforeEach(async () => {
-    // Schedule sin maxOrderTime explícito → default = 22:00 - 0:30 = 21:30
-    await seedSchedule(app, tenantId, 1, '09:00', '22:00');
-    await seedSchedule(app, tenantId, 2, '09:00', '22:00');
-    await seedSchedule(app, tenantId, 3, '09:00', '22:00');
-    await seedSchedule(app, tenantId, 4, '09:00', '22:00');
-    await seedSchedule(app, tenantId, 5, '09:00', '22:00');
-    await seedSchedule(app, tenantId, 6, '09:00', '22:00');
+    await app
+      .get(DataSource)
+      .query(
+        `UPDATE tenants SET pickup_delay_minutes = 15, delivery_delay_minutes = 45`,
+      );
+    await seedSchedule(app, tenantId, 1, '20:00', '23:30');
   });
 
-  it('acepta desiredDeliveryTime a las 21:30 (default calculado)', async () => {
-    freezeTime(arIso(MONDAY, 10));
-
-    await request(app.getHttpServer())
-      .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 21, 30) }))
-      .expect(201);
+  it('se pide hasta el cierre menos la demora de cada tipo', async () => {
+    freezeTime(arIso(MONDAY, 22, 45));
+    await order('ENVIO_DOMICILIO').expect(201);
+    freezeTime(arIso(MONDAY, 22, 46));
+    await order('ENVIO_DOMICILIO').expect(400);
+    freezeTime(arIso(MONDAY, 23, 15));
+    await order('RETIRO_LOCAL').expect(201);
+    freezeTime(arIso(MONDAY, 23, 16));
+    await order('RETIRO_LOCAL').expect(400);
   });
 
-  it('rechaza desiredDeliveryTime a las 21:45 (después del default)', async () => {
-    freezeTime(arIso(MONDAY, 10));
-
-    await request(app.getHttpServer())
-      .post(`/${SLUG}/orders`)
-      .send(buildOrder({ desiredDeliveryTime: arIso(MONDAY, 21, 45) }))
-      .expect(400);
+  it('se programa para cualquier hora hasta el cierre', async () => {
+    freezeTime(`${MONDAY}T22:45:30-03:00`);
+    await order('ENVIO_DOMICILIO', arIso(MONDAY, 23, 30)).expect(201);
+    await order('ENVIO_DOMICILIO', arIso(MONDAY, 23, 29)).expect(400);
+    await order('ENVIO_DOMICILIO', arIso(MONDAY, 23, 31)).expect(400);
   });
 });
 
@@ -331,7 +383,7 @@ describe('Horario de entrega deseado (availability_exceptions)', () => {
       .send(buildOrder({ desiredDeliveryTime: arIso(OPEN_DATE, 16) }))
       .expect(400)
       .expect((res) => {
-        expect(res.body.message).toMatch(/entre 10:00 y 14:30/);
+        expect(res.body.message).toMatch(/entre 10:00 y 15:00/);
       });
   });
 });
@@ -476,21 +528,19 @@ describe('Schedule CRUD con maxOrderTime', () => {
     expect(normalizeHHmm(res.body.maxOrderTime)).toBe('20:30');
   });
 
-  it('PATCH admin/tenants persiste minimumDeliveryTime', async () => {
+  it('PATCH admin/tenants guarda las dos demoras', async () => {
+    const delays = { pickupDelayMinutes: 20, deliveryDelayMinutes: 45 };
     const res = await request(app.getHttpServer())
       .patch(`/${SLUG}/admin/tenants`)
       .set(auth(token))
-      .send({ minimumDeliveryTime: 45 })
+      .send(delays)
       .expect(200);
-
-    expect(res.body.minimumDeliveryTime).toBe(45);
+    expect(res.body).toMatchObject(delays);
 
     const config = await request(app.getHttpServer())
       .get(`/${SLUG}/availability`)
       .expect(200);
-
-    expect(config.body.minimumDeliveryTime).toBe(45);
-    expect(config.body.maxOrderTime).toBeUndefined();
+    expect(config.body).toMatchObject(delays);
   });
 
   it('PATCH admin/tenants con maxOrderTime no lo acepta (validación DTO)', async () => {

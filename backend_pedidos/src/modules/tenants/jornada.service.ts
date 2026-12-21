@@ -64,7 +64,7 @@ export class JornadaService {
   async resolveEffectiveShifts(
     tenantId: string,
     now: Date,
-    minimumDeliveryTime: number,
+    delayMinutes: number,
   ): Promise<EffectiveShift[]> {
     const todayKey = getDateInAR(now);
     const yesterdayKey = shiftDateKey(todayKey, -1);
@@ -94,7 +94,7 @@ export class JornadaService {
           computeMaxOrderMinutes(
             opening,
             closingExtended,
-            minimumDeliveryTime,
+            delayMinutes,
             slot.maxOrderTime,
           ),
         ),
@@ -115,7 +115,7 @@ export class JornadaService {
           computeMaxOrderMinutes(
             opening,
             closingExtended,
-            minimumDeliveryTime,
+            delayMinutes,
             slot.maxOrderTime,
           ),
         ),
@@ -125,17 +125,17 @@ export class JornadaService {
     return shifts.sort((a, b) => a.startTimeline - b.startTimeline);
   }
 
-  // Turno objetivo: el primero por inicio cuyo maxOrderTime todavía no pasó
-  // (si estamos dentro de un turno, ese; si estamos entre turnos, el que viene).
+  // Turno objetivo: el primero por inicio en el que todavía se puede pedir, o sea
+  // cuyo maxOrderTime no pasó (si estamos dentro de un turno, ese; si estamos entre turnos, el que viene).
   async resolveTargetShift(
     tenantId: string,
     now: Date,
-    minimumDeliveryTime: number,
+    delayMinutes: number,
   ): Promise<EffectiveShift | null> {
     const shifts = await this.resolveEffectiveShifts(
       tenantId,
       now,
-      minimumDeliveryTime,
+      delayMinutes,
     );
     const nowTimeline = 1440 + parseHHmmToMinutes(formatHourMinuteInAR(now));
     return shifts.find((s) => s.maxOrderTimeline >= nowTimeline) ?? null;
@@ -212,7 +212,7 @@ export class JornadaService {
   // Frontera que separa la jornada de dateKey de la del día siguiente: el cierre
   // real (closingDate, no maxOrderDate) del turno efectivo de dateKey que cruza
   // medianoche, o 00:00 AR de dateKey+1 si ninguno cruza. No depende de
-  // minimumDeliveryTime.
+  // la demora.
   private async jornadaBoundaryAfter(
     tenantId: string,
     dateKey: string,

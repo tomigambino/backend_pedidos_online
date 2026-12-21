@@ -29,8 +29,14 @@ type Local = {
 
 let app: INestApplication;
 
-async function seedLocal(slug: string, isOpen = true): Promise<Local> {
-  const tenantId = await seedTenant(app, slug, `Tenant ${slug}`, { isOpen });
+async function seedLocal(
+  slug: string,
+  { isOpen = true, alwaysOpen = true } = {},
+): Promise<Local> {
+  const tenantId = await seedTenant(app, slug, `Tenant ${slug}`, {
+    isOpen,
+    alwaysOpen,
+  });
   const userId = await seedUser(app, tenantId, `owner-${slug}@numero.test`);
   const categoryId = await seedCategory(app, tenantId, 'Cat');
   const productId = await seedProduct(app, tenantId, categoryId, 'Producto');
@@ -41,9 +47,10 @@ function postOrder(
   local: Local,
   name = 'Cliente',
   overrides: Record<string, unknown> = {},
+  path = '',
 ) {
   return request(app.getHttpServer())
-    .post(`/${local.slug}/orders`)
+    .post(`/${local.slug}/orders${path}`)
     .send({
       items: [{ productId: local.productId, quantity: 1 }],
       customer: { name, phone: '1133334444' },
@@ -51,6 +58,14 @@ function postOrder(
       deliveryType: 'RETIRO_LOCAL',
       ...overrides,
     });
+}
+
+// Desde el panel se puede cargar un pedido aunque no haya un turno en curso.
+async function createFromPanel(local: Local): Promise<number> {
+  const res = await postOrder(local, 'Cliente', {}, '/admin')
+    .set({ Cookie: cookieFor(local.token) })
+    .expect(201);
+  return res.body.orderNumber;
 }
 
 async function createNumber(local: Local, name?: string): Promise<number> {
@@ -176,7 +191,7 @@ describe('Número de pedido', () => {
 
   describe('jornada', () => {
     it('turno 22:00-01:00: 23:30 y 00:30 comparten jornada; la siguiente vuelve a 100', async () => {
-      const local = await seedLocal('num-a');
+      const local = await seedLocal('num-a', { alwaysOpen: false });
       // 2026-10-22 es jueves (4)
       await seedSchedule(app, local.tenantId, 4, '22:00', '01:00');
       await seedSchedule(app, local.tenantId, 5, '22:00', '01:00');
@@ -197,7 +212,7 @@ describe('Número de pedido', () => {
     });
 
     it('usa la misma jornada que las estadísticas', async () => {
-      const local = await seedLocal('num-a');
+      const local = await seedLocal('num-a', { alwaysOpen: false });
       await seedSchedule(app, local.tenantId, 4, '22:00', '01:00');
 
       freezeTime(`2026-10-22T23:30:00${AR}`);
@@ -214,15 +229,15 @@ describe('Número de pedido', () => {
     });
 
     it('sin horarios cargados la jornada es el día calendario argentino', async () => {
-      const local = await seedLocal('num-a');
+      const local = await seedLocal('num-a', { alwaysOpen: false });
       freezeTime(`2026-10-22T23:59:00${AR}`);
-      expect(await createNumber(local)).toBe(100);
+      expect(await createFromPanel(local)).toBe(100);
       freezeTime(`2026-10-23T00:01:00${AR}`);
-      expect(await createNumber(local)).toBe(100);
+      expect(await createFromPanel(local)).toBe(100);
     });
 
     it('un pedido programado cuenta en la jornada en que se creó', async () => {
-      const local = await seedLocal('num-a');
+      const local = await seedLocal('num-a', { alwaysOpen: false });
       await seedSchedule(app, local.tenantId, 4, '22:00', '01:00');
       freezeTime(`2026-10-22T23:30:00${AR}`);
       const res = await postOrder(local, 'Cliente', {

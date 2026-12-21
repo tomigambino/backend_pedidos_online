@@ -60,6 +60,7 @@ beforeEach(async () => {
   await truncateAll(app);
   resetThrottle(app);
   const tenantId = await seedTenant(app, SLUG, 'Tenant Registros', {
+    alwaysOpen: true,
     deliveryCostEnabled: true,
     deliveryCost: DELIVERY_FEE,
   });

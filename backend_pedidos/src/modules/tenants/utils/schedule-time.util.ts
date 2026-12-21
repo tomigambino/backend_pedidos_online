@@ -46,19 +46,20 @@ export function closesNextDayFor(
   return parseHHmmToMinutes(closingTime) < parseHHmmToMinutes(openingTime);
 }
 
-// Cierre extendido por encima de 1440 minutos, sin clamp. Si el maxOrderTime
+// Hasta cuándo se puede pedir: la hora que cargó el local o, si no cargó ninguna,
+// el cierre menos la demora. Cierre extendido por encima de 1440 minutos, sin clamp. Si el maxOrderTime
 // configurado es anterior a la apertura, vive en la madrugada del día siguiente.
 export function computeMaxOrderMinutes(
   openingMinutes: number,
   closingExtendedMinutes: number,
-  minimumDeliveryTime: number,
+  delayMinutes: number,
   maxOrderTime?: string | null,
 ): number {
   if (maxOrderTime) {
     const parsed = parseHHmmToMinutes(maxOrderTime.slice(0, 5));
     return parsed < openingMinutes ? parsed + 1440 : parsed;
   }
-  return closingExtendedMinutes - minimumDeliveryTime;
+  return closingExtendedMinutes - delayMinutes;
 }
 
 // Opera 100% en calendario UTC sobre y/m/d: no formatea en TZ AR.

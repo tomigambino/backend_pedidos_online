@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsNumber,
   IsInt,
+  Max,
   Min,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
@@ -74,6 +75,14 @@ export class UpdateTenantDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(600)
   @IsOptional()
-  minimumDeliveryTime?: number;
+  pickupDelayMinutes?: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(600)
+  @IsOptional()
+  deliveryDelayMinutes?: number;
 }

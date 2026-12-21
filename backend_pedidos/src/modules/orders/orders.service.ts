@@ -63,6 +63,13 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   [OrderStatus.NO_RETIRADO]: 'no retirado',
 };
 
+// Demora habitual del local, en minutos, según cómo se entrega el pedido.
+function delayMinutesFor(tenant: Tenant, deliveryType: DeliveryType): number {
+  return deliveryType === DeliveryType.ENVIO_DOMICILIO
+    ? tenant.deliveryDelayMinutes
+    : tenant.pickupDelayMinutes;
+}
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -112,38 +119,7 @@ export class OrdersService {
       );
     }
 
-    if (dto.desiredDeliveryTime) {
-      const now = new Date();
-      const desired = new Date(dto.desiredDeliveryTime);
-      if (Number.isNaN(desired.getTime())) {
-        throw new BadRequestException('desiredDeliveryTime inválido');
-      }
-
-      const minThreshold = new Date(
-        now.getTime() + tenant.minimumDeliveryTime * 60_000,
-      );
-      if (desired < minThreshold) {
-        throw new BadRequestException(
-          `El horario deseado debe ser al menos ${tenant.minimumDeliveryTime} minutos después de ahora`,
-        );
-      }
-
-      const target = await this.jornadaService.resolveTargetShift(
-        tenantId,
-        now,
-        tenant.minimumDeliveryTime,
-      );
-
-      if (!target) {
-        throw new BadRequestException('El local está cerrado ese día');
-      }
-
-      if (desired < target.startDate || desired > target.maxOrderDate) {
-        throw new BadRequestException(
-          `El horario deseado debe estar entre ${target.openingTime} y ${target.maxOrderTime}`,
-        );
-      }
-    }
+    await this.assertOrderTime(dto, tenant, panelUserId !== null);
 
     // Lo que usa otras conexiones del pool se resuelve antes de abrir la
     // transacción: adentro se espera el bloqueo del local, y pedir una segunda
@@ -229,6 +205,58 @@ export class OrdersService {
       await this.recordStatus(manager, saved, panelUserId, createdAt);
       return this.toResponse(saved);
     });
+  }
+
+  /**
+   * Controla el horario del pedido contra el turno en el que se puede pedir.
+   * - Programado: desde ahora más la demora, y hasta el cierre.
+   * - "Lo antes posible": solo durante el turno. No se le exige al local cuando
+   *   carga el pedido desde su panel, porque está ahí para prepararlo.
+   */
+  private async assertOrderTime(
+    dto: CreateOrderDto,
+    tenant: Tenant,
+    fromPanel: boolean,
+  ): Promise<void> {
+    if (!dto.desiredDeliveryTime && fromPanel) return;
+
+    const now = new Date();
+    const delay = delayMinutesFor(tenant, dto.deliveryType);
+    const shift = await this.jornadaService.resolveTargetShift(
+      tenant.id,
+      now,
+      delay,
+    );
+
+    if (!dto.desiredDeliveryTime) {
+      if (!shift || now < shift.startDate) {
+        throw new BadRequestException(
+          'El local está fuera de su horario de atención',
+        );
+      }
+      return;
+    }
+
+    const desired = new Date(dto.desiredDeliveryTime);
+    if (Number.isNaN(desired.getTime())) {
+      throw new BadRequestException('desiredDeliveryTime inválido');
+    }
+    // Se cuenta desde el minuto en curso: a las 22:45:30, con 45 minutos de
+    // demora, todavía se puede elegir 23:30.
+    const currentMinute = Math.floor(now.getTime() / 60_000) * 60_000;
+    if (desired.getTime() < currentMinute + delay * 60_000) {
+      throw new BadRequestException(
+        `El horario deseado debe ser al menos ${delay} minutos después de ahora`,
+      );
+    }
+    if (!shift) {
+      throw new BadRequestException('El local está cerrado ese día');
+    }
+    if (desired < shift.startDate || desired > shift.closingDate) {
+      throw new BadRequestException(
+        `El horario deseado debe estar entre ${shift.openingTime} y ${shift.closingTime}`,
+      );
+    }
   }
 
   /**
