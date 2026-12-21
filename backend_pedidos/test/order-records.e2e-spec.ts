@@ -101,3 +101,53 @@ describe('Desglose del total', () => {
     ]);
   });
 });
+
+describe('Origen e historial de estados', () => {
+  const history = (orderId: string) =>
+    query<{ status: string; user_id: string | null; created_at: Date }>(
+      `SELECT status, user_id, created_at FROM order_status_history
+       WHERE order_id = $1 ORDER BY created_at`,
+      [orderId],
+    );
+
+  it('un pedido del menú queda como WEB y sin usuario', async () => {
+    const res = await postOrder().expect(201);
+    expect(res.body.origin).toBe('WEB');
+
+    const rows = await history(res.body.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'PENDIENTE', user_id: null });
+    expect(rows[0].created_at.toISOString()).toBe(res.body.createdAt);
+  });
+
+  it('un pedido cargado en el panel queda como PANEL y con su usuario', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders/admin`)
+      .set('Cookie', cookie)
+      .send(buildOrder())
+      .expect(201);
+    expect(res.body.origin).toBe('PANEL');
+    expect((await history(res.body.id))[0].user_id).toBe(userId);
+  });
+
+  it('cargar un pedido en el panel exige sesión', async () => {
+    await request(app.getHttpServer())
+      .post(`/${SLUG}/orders/admin`)
+      .send(buildOrder())
+      .expect(401);
+  });
+
+  it('registra cada cambio con su usuario, y no los rechazados', async () => {
+    const { body } = await postOrder().expect(201);
+    await adminPatch(`${body.id}/status`, { status: 'EN_PREPARACION' }).expect(200);
+    await adminPatch(`${body.id}/status`, { status: 'PENDIENTE' }).expect(400);
+    await adminPatch(`${body.id}/status`, { status: 'LISTO' }).expect(200);
+
+    const rows = await history(body.id);
+    expect(rows.map((r) => [r.status, r.user_id])).toEqual([
+      ['PENDIENTE', null],
+      ['EN_PREPARACION', userId],
+      ['LISTO', userId],
+    ]);
+  });
+});

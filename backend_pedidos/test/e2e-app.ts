@@ -36,6 +36,7 @@ if (process.env.DB_PORT !== EXPECTED_PORT) {
 
 const TABLES = [
   'order_items',
+  'order_status_history',
   'order_adjustments',
   'orders',
   'customers',

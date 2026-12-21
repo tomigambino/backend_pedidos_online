@@ -18,6 +18,7 @@ import { OrdersService } from './orders.service';
 import { OrdersSseService } from './orders-sse.service';
 import { FindOrdersQueryDto } from './dto/find-orders-query.dto';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
+import { UserId } from '../../common/decorators/user-id.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
@@ -36,6 +37,17 @@ export class OrdersController {
   @Post()
   create(@Body() dto: CreateOrderDto, @TenantId() tenantId: string) {
     return this.ordersService.create(dto, tenantId);
+  }
+
+  // Pedido que carga el local desde su panel (mostrador, teléfono).
+  @Post('admin')
+  @UseGuards(JwtAuthGuard)
+  createFromPanel(
+    @Body() dto: CreateOrderDto,
+    @TenantId() tenantId: string,
+    @UserId() userId: string,
+  ) {
+    return this.ordersService.create(dto, tenantId, userId);
   }
 
   @Get()
@@ -67,14 +79,10 @@ export class OrdersController {
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @TenantId() tenantId: string,
+    @UserId() userId: string,
     @Body() dto: UpdateOrderStatusDto,
   ) {
-    return this.ordersService.updateStatus(
-      id,
-      tenantId,
-      dto.status,
-      dto.cancellationReason,
-    );
+    return this.ordersService.updateStatus(id, tenantId, userId, dto);
   }
 
   @Throttle({ default: { limit: 30, ttl: 60000 } })

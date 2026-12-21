@@ -23,6 +23,7 @@ import { Tenant } from '../tenants/entities/tenant.entity';
 import { JornadaService } from '../tenants/jornada.service';
 import { ProductsService } from '../products/products.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
 import { StatsResponseDto } from './dto/stats-response.dto';
 import { PaginatedResult } from '../../common/interfaces/paginated-result.interface';
@@ -32,8 +33,10 @@ import {
 } from './constants/order-transitions';
 import { OrderStatus } from '../../common/enums/order-status.enum';
 import { DeliveryType } from '../../common/enums/delivery-type.enum';
+import { OrderOrigin } from '../../common/enums/order-origin.enum';
 import { PaymentMethod } from '../../common/enums/payment-method.enum';
 import { OrderItem } from './entities/order-item.entity';
+import { OrderStatusHistory } from './entities/order-status-history.entity';
 import { Customer } from './entities/customer.entity';
 import { OrdersSseService } from './orders-sse.service';
 import { computeOrderTotals } from './utils/order-totals.util';
@@ -108,9 +111,11 @@ export class OrdersService {
     private readonly configService: ConfigService,
   ) {}
 
+  // panelUserId llega solo cuando el pedido lo carga el local desde su panel.
   async create(
     dto: CreateOrderDto,
     tenantId: string,
+    panelUserId: string | null = null,
   ): Promise<OrderResponseDto> {
     const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
     if (!tenant) throw new NotFoundException('Tenant no encontrado');
@@ -221,6 +226,7 @@ export class OrdersService {
         tenantId,
         jornadaDate,
       );
+      order.origin = panelUserId ? OrderOrigin.PANEL : OrderOrigin.WEB;
       order.createdAt = createdAt;
       order.cancellationReason = null;
       order.subtotal = subtotal;
@@ -237,6 +243,7 @@ export class OrdersService {
         : null;
 
       const saved = await manager.getRepository(Order).save(order);
+      await this.recordStatus(manager, saved, panelUserId, createdAt);
       return this.toResponse(saved);
     });
   }
@@ -265,6 +272,20 @@ export class OrdersService {
       .andWhere('o.jornadaDate = :jornadaDate', { jornadaDate })
       .getRawOne<{ last: number | null }>();
     return row?.last ? row.last + 1 : FIRST_ORDER_NUMBER;
+  }
+
+  private async recordStatus(
+    manager: EntityManager,
+    order: Order,
+    userId: string | null,
+    createdAt: Date,
+  ): Promise<void> {
+    await manager.insert(OrderStatusHistory, {
+      orderId: order.id,
+      status: order.status,
+      userId,
+      createdAt,
+    });
   }
 
   async findAll(
@@ -361,8 +382,8 @@ export class OrdersService {
   async updateStatus(
     id: string,
     tenantId: string,
-    newStatus: OrderStatus,
-    cancellationReason?: string,
+    userId: string,
+    { status: newStatus, cancellationReason }: UpdateOrderStatusDto,
   ): Promise<OrderResponseDto> {
     const order = await this.dataSource.transaction(async (manager) => {
       const locked = await manager
@@ -393,7 +414,9 @@ export class OrdersService {
           ? (cancellationReason ?? null)
           : null;
 
-      return manager.save(locked);
+      const saved = await manager.save(locked);
+      await this.recordStatus(manager, saved, userId, new Date());
+      return saved;
     });
 
     this.sseService.emit(order.trackingUuid, order.status);
@@ -593,6 +616,7 @@ export class OrdersService {
       status: order.status,
       trackingUuid: order.trackingUuid,
       orderNumber: order.orderNumber,
+      origin: order.origin,
       cancellationReason: order.cancellationReason ?? null,
       subtotal: Number(order.subtotal),
       adjustments: (order.adjustments ?? []).map((adjustment) => ({

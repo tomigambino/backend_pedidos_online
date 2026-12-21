@@ -17,6 +17,7 @@ import { Delivery } from './delivery.entity';
 import { OrderItem } from './order-item.entity';
 import { OrderAdjustment } from './order-adjustment.entity';
 import { OrderStatus } from '../../../common/enums/order-status.enum';
+import { OrderOrigin } from '../../../common/enums/order-origin.enum';
 import { PaymentMethod } from '../../../common/enums/payment-method.enum';
 import { DeliveryType } from '../../../common/enums/delivery-type.enum';
 
@@ -55,6 +56,10 @@ export class Order {
   // Jornada (YYYY-MM-DD) en la que se creó el pedido. Uso interno: no se expone.
   @Column({ name: 'jornada_date', type: 'date' })
   jornadaDate: string;
+
+  // WEB: lo hizo el cliente desde el menú. PANEL: lo cargó el local.
+  @Column({ type: 'enum', enum: OrderOrigin, default: OrderOrigin.WEB })
+  origin: OrderOrigin;
 
   @Column({ name: 'cancellation_reason', type: 'varchar', nullable: true })
   cancellationReason: string | null;

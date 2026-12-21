@@ -1,4 +1,5 @@
 import { OrderStatus } from '../../../common/enums/order-status.enum';
+import { OrderOrigin } from '../../../common/enums/order-origin.enum';
 import { PaymentMethod } from '../../../common/enums/payment-method.enum';
 import { DeliveryType } from '../../../common/enums/delivery-type.enum';
 import { CustomerResponseDto } from './customer-response.dto';
@@ -17,6 +18,7 @@ export class OrderResponseDto {
   status: OrderStatus;
   trackingUuid: string;
   orderNumber: number;
+  origin: OrderOrigin;
   cancellationReason: string | null;
   subtotal: number;
   adjustments: OrderAdjustmentResponseDto[];
