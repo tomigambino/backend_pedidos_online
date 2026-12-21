@@ -165,8 +165,8 @@ async function seedOrders(
     }
 
     await dataSource.query(
-      `INSERT INTO orders (id, tenant_id, status, tracking_uuid, cancellation_reason, total, payment_method, delivery_type, customer_id, delivery_id, notes, created_at, updated_at, jornada_date, order_number)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, null, null, $10, $10, $11, $12)`,
+      `INSERT INTO orders (id, tenant_id, status, tracking_uuid, cancellation_reason, subtotal, total, payment_method, delivery_type, customer_id, delivery_id, notes, created_at, updated_at, jornada_date, order_number)
+       VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, null, null, $10, $10, $11, $12)`,
       [orderId, tenantId, status, trackingUuid, cancellationReason, total, paymentMethod, deliveryType, customerId, createdAt, jornadaDate, orderNumber]
     );
 

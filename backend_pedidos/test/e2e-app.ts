@@ -36,6 +36,7 @@ if (process.env.DB_PORT !== EXPECTED_PORT) {
 
 const TABLES = [
   'order_items',
+  'order_adjustments',
   'orders',
   'customers',
   'deliveries',
@@ -294,9 +295,9 @@ export async function seedOrder(
     [customerId, customerName],
   );
   await ds.query(
-    `INSERT INTO orders (id, tenant_id, status, tracking_uuid, total, payment_method,
+    `INSERT INTO orders (id, tenant_id, status, tracking_uuid, subtotal, total, payment_method,
                          delivery_type, customer_id, jornada_date, order_number)
-     VALUES ($1, $2, 'PENDIENTE', $3, $4, 'EFECTIVO', 'RETIRO_LOCAL', $5,
+     VALUES ($1, $2, 'PENDIENTE', $3, $4, $4, 'EFECTIVO', 'RETIRO_LOCAL', $5,
              ${seedJornada('now()')}, ${seedOrderNumber('now()')})`,
     [orderId, tenantId, randomUUID(), total, customerId],
   );
@@ -325,10 +326,10 @@ export async function seedOrderAt(
     [customerId, customerName],
   );
   await ds.query(
-    `INSERT INTO orders (id, tenant_id, status, tracking_uuid, total, payment_method,
+    `INSERT INTO orders (id, tenant_id, status, tracking_uuid, subtotal, total, payment_method,
                          delivery_type, customer_id, created_at, updated_at,
                          jornada_date, order_number)
-     VALUES ($1, $2, $3::orders_status_enum, $4, $5, 'EFECTIVO', 'RETIRO_LOCAL', $6, $7, $7,
+     VALUES ($1, $2, $3::orders_status_enum, $4, $5, $5, 'EFECTIVO', 'RETIRO_LOCAL', $6, $7, $7,
              ${seedJornada('$7::timestamptz')}, ${seedOrderNumber('$7::timestamptz')})`,
     [orderId, tenantId, status, randomUUID(), total, customerId, created],
   );

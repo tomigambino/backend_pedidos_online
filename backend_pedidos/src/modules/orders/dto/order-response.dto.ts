@@ -5,6 +5,12 @@ import { CustomerResponseDto } from './customer-response.dto';
 import { DeliveryResponseDto } from './delivery-response.dto';
 import { OrderItemResponseDto } from './order-item-response.dto';
 
+// Importe positivo: recargo. Negativo: descuento.
+export class OrderAdjustmentResponseDto {
+  reason: string;
+  amount: number;
+}
+
 export class OrderResponseDto {
   id: string;
   tenantId: string;
@@ -12,6 +18,8 @@ export class OrderResponseDto {
   trackingUuid: string;
   orderNumber: number;
   cancellationReason: string | null;
+  subtotal: number;
+  adjustments: OrderAdjustmentResponseDto[];
   total: number;
   paymentMethod: PaymentMethod;
   deliveryType: DeliveryType;

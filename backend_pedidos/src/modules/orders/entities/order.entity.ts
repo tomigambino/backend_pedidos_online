@@ -15,6 +15,7 @@ import { Tenant } from '../../tenants/entities/tenant.entity';
 import { Customer } from './customer.entity';
 import { Delivery } from './delivery.entity';
 import { OrderItem } from './order-item.entity';
+import { OrderAdjustment } from './order-adjustment.entity';
 import { OrderStatus } from '../../../common/enums/order-status.enum';
 import { PaymentMethod } from '../../../common/enums/payment-method.enum';
 import { DeliveryType } from '../../../common/enums/delivery-type.enum';
@@ -27,6 +28,7 @@ import { DeliveryType } from '../../../common/enums/delivery-type.enum';
 )
 // Así consulta el panel: los pedidos del local en un rango de fechas.
 @Index('IDX_orders_tenant_created_at', ['tenantId', 'createdAt'])
+@Check('CHK_orders_subtotal', '"subtotal" >= 0')
 @Check('CHK_orders_total', '"total" >= 0')
 @Entity('orders')
 export class Order {
@@ -56,6 +58,10 @@ export class Order {
 
   @Column({ name: 'cancellation_reason', type: 'varchar', nullable: true })
   cancellationReason: string | null;
+
+  // Suma de los productos, sin envío, recargos ni descuentos.
+  @Column({ type: 'decimal', precision: 10, scale: 2 })
+  subtotal: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   total: number;
@@ -92,6 +98,11 @@ export class Order {
 
   @OneToMany(() => OrderItem, (item) => item.order, { cascade: true })
   items: OrderItem[];
+
+  @OneToMany(() => OrderAdjustment, (adjustment) => adjustment.order, {
+    cascade: true,
+  })
+  adjustments: OrderAdjustment[];
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

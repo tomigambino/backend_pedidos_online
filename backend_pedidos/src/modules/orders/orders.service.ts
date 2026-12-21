@@ -36,6 +36,7 @@ import { PaymentMethod } from '../../common/enums/payment-method.enum';
 import { OrderItem } from './entities/order-item.entity';
 import { Customer } from './entities/customer.entity';
 import { OrdersSseService } from './orders-sse.service';
+import { computeOrderTotals } from './utils/order-totals.util';
 import { FindOrdersQueryDto } from './dto/find-orders-query.dto';
 
 const AR_OFFSET = '-03:00';
@@ -204,12 +205,11 @@ export class OrdersService {
           : null;
       }
 
-      const subtotal = items.reduce(
-        (sum, item) => sum + Number(item.price) * item.quantity,
-        0,
-      );
-      const fee = delivery?.deliveryFee ?? 0;
-      const total = subtotal + fee;
+      const { subtotal, total } = computeOrderTotals({
+        items,
+        deliveryFee: delivery?.deliveryFee ?? null,
+        adjustments: [],
+      });
 
       const order = new Order();
       order.tenantId = tenantId;
@@ -223,6 +223,8 @@ export class OrdersService {
       );
       order.createdAt = createdAt;
       order.cancellationReason = null;
+      order.subtotal = subtotal;
+      order.adjustments = [];
       order.total = total;
       order.paymentMethod = dto.paymentMethod;
       order.deliveryType = dto.deliveryType;
@@ -276,6 +278,7 @@ export class OrdersService {
       .leftJoinAndSelect('order.customer', 'customer')
       .leftJoinAndSelect('order.items', 'items')
       .leftJoinAndSelect('order.delivery', 'delivery')
+      .leftJoinAndSelect('order.adjustments', 'adjustments')
       .where('order.tenantId = :tenantId', { tenantId });
 
     if (status) {
@@ -333,6 +336,7 @@ export class OrdersService {
       items: true,
       customer: true,
       delivery: true,
+      adjustments: true,
     });
     return this.toResponse(order);
   }
@@ -343,7 +347,12 @@ export class OrdersService {
   ): Promise<OrderResponseDto> {
     const order = await this.orderRepo.findOne({
       where: { trackingUuid, tenantId },
-      relations: { items: true, customer: true, delivery: true },
+      relations: {
+        items: true,
+        customer: true,
+        delivery: true,
+        adjustments: true,
+      },
     });
     if (!order) throw new NotFoundException('Pedido no encontrado');
     return this.toResponse(order);
@@ -362,6 +371,7 @@ export class OrdersService {
         .leftJoinAndSelect('o.customer', 'customer')
         .leftJoinAndSelect('o.items', 'items')
         .leftJoinAndSelect('o.delivery', 'delivery')
+        .leftJoinAndSelect('o.adjustments', 'adjustments')
         .where('o.id = :id AND o.tenantId = :tenantId', {
           id,
           tenantId,
@@ -584,6 +594,11 @@ export class OrdersService {
       trackingUuid: order.trackingUuid,
       orderNumber: order.orderNumber,
       cancellationReason: order.cancellationReason ?? null,
+      subtotal: Number(order.subtotal),
+      adjustments: (order.adjustments ?? []).map((adjustment) => ({
+        reason: adjustment.reason,
+        amount: Number(adjustment.amount),
+      })),
       total: Number(order.total),
       paymentMethod: order.paymentMethod,
       deliveryType: order.deliveryType,
