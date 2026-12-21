@@ -44,6 +44,10 @@ export class Product {
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   price: number;
 
+  // Lugar dentro de su categoría, elegido por el local. Si se repite, desempata el nombre.
+  @Column({ type: 'int', default: 0 })
+  position: number;
+
   @Column({ name: 'is_active', default: true })
   isActive: boolean;
 

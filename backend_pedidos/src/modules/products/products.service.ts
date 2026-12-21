@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Product } from './entities/product.entity';
 import { Category } from '../categories/entities/category.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
@@ -42,7 +42,9 @@ export class ProductsService {
       .andWhere('category.isActive = true')
       .andWhere('category.deletedAt IS NULL')
       .andWhere('product.deletedAt IS NULL')
-      .orderBy('product.name', 'ASC')
+      .orderBy('product.position', 'ASC')
+      .addOrderBy('product.name', 'ASC')
+      .addOrderBy('product.id', 'ASC')
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
@@ -65,7 +67,7 @@ export class ProductsService {
       where: { tenantId },
       skip: (page - 1) * limit,
       take: limit,
-      order: { name: 'ASC' },
+      order: { position: 'ASC', name: 'ASC', id: 'ASC' },
     });
     return {
       data: products.map((p) => this.toResponse(p)),
@@ -93,6 +95,7 @@ export class ProductsService {
     product.description = dto.description ?? null;
     product.price = dto.price;
     product.categoryId = dto.categoryId;
+    product.position = await this.nextPosition(dto.categoryId, tenantId);
     product.imageUrl = imageUrl ?? null;
     product.tenantId = tenantId;
     const saved = await this.productRepo.save(product);
@@ -112,7 +115,13 @@ export class ProductsService {
     if (dto.name !== undefined) product.name = dto.name;
     if (dto.description !== undefined) product.description = dto.description;
     if (dto.price !== undefined) product.price = dto.price;
-    if (dto.categoryId !== undefined) product.categoryId = dto.categoryId;
+    if (
+      dto.categoryId !== undefined &&
+      dto.categoryId !== product.categoryId
+    ) {
+      product.categoryId = dto.categoryId;
+      product.position = await this.nextPosition(dto.categoryId, tenantId);
+    }
     const imageUrl = await this.resolveImageUrl(
       tenantId,
       product.imageUrl,
@@ -136,6 +145,20 @@ export class ProductsService {
     }
     const saved = await this.productRepo.save(product);
     return this.toResponse(saved);
+  }
+
+  // Guarda el orden recibido. Los ids ajenos al local se rechazan.
+  async reorder(ids: string[], tenantId: string): Promise<void> {
+    await this.productRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(Product);
+      const own = await repo.countBy({ id: In(ids), tenantId });
+      if (own !== ids.length) {
+        throw new BadRequestException('El orden incluye elementos inexistentes');
+      }
+      for (const [position, id] of ids.entries()) {
+        await repo.update({ id, tenantId }, { position });
+      }
+    });
   }
 
   async activate(id: string, tenantId: string): Promise<ProductResponseDto> {
@@ -163,6 +186,18 @@ export class ProductsService {
       .getOne();
     if (!product) throw new BadRequestException(`Producto ${id} no disponible`);
     return product;
+  }
+
+  // Un producto nuevo, o que cambia de categoría, va al final.
+  private async nextPosition(
+    categoryId: string,
+    tenantId: string,
+  ): Promise<number> {
+    const last = await this.productRepo.maximum('position', {
+      categoryId,
+      tenantId,
+    });
+    return (last ?? -1) + 1;
   }
 
   private async validateCategory(

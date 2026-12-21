@@ -27,6 +27,10 @@ export class Category {
   @Column()
   name: string;
 
+  // Lugar en el menú, elegido por el local. Si se repite, desempata el nombre.
+  @Column({ type: 'int', default: 0 })
+  position: number;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

@@ -4,6 +4,7 @@ import {
   Post,
   Patch,
   Delete,
+  HttpCode,
   Body,
   Param,
   ParseUUIDPipe,
@@ -17,6 +18,7 @@ import { ProductsService } from './products.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { PaginationDto } from '../../common/dto/pagination.dto';
+import { ReorderDto } from '../../common/dto/reorder.dto';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import {
   imageFileFilter,
@@ -68,6 +70,13 @@ export class ProductsController {
     @TenantId() tenantId: string,
   ) {
     return this.productsService.create(dto, tenantId, file);
+  }
+
+  @Patch('admin/order')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(204)
+  reorder(@Body() dto: ReorderDto, @TenantId() tenantId: string) {
+    return this.productsService.reorder(dto.ids, tenantId);
   }
 
   @Patch(':id')

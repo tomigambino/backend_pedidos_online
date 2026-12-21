@@ -4,6 +4,7 @@ import {
   Post,
   Patch,
   Delete,
+  HttpCode,
   Body,
   Param,
   ParseUUIDPipe,
@@ -14,6 +15,7 @@ import { CategoriesService } from './categories.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
 import { PaginationDto } from '../../common/dto/pagination.dto';
+import { ReorderDto } from '../../common/dto/reorder.dto';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
 
@@ -51,6 +53,13 @@ export class CategoriesController {
   @UseGuards(JwtAuthGuard)
   create(@Body() dto: CreateCategoryDto, @TenantId() tenantId: string) {
     return this.categoriesService.create(dto, tenantId);
+  }
+
+  @Patch('admin/order')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(204)
+  reorder(@Body() dto: ReorderDto, @TenantId() tenantId: string) {
+    return this.categoriesService.reorder(dto.ids, tenantId);
   }
 
   @Patch(':id')

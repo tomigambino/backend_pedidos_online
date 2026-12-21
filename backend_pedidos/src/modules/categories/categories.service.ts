@@ -1,6 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Category } from './entities/category.entity';
 import { Product } from '../products/entities/product.entity';
 import { CreateCategoryDto } from './dto/create-category.dto';
@@ -53,7 +57,8 @@ export class CategoriesService {
       ])
       .groupBy('c.id')
       .addGroupBy('c.name')
-      .orderBy('c.name', 'ASC')
+      .orderBy('c.position', 'ASC')
+      .addOrderBy('c.name', 'ASC')
       .addOrderBy('c.id', 'ASC')
       .offset((page - 1) * limit)
       .limit(limit);
@@ -83,9 +88,11 @@ export class CategoriesService {
     return this.findOneOrFail(id, tenantId);
   }
 
-  create(dto: CreateCategoryDto, tenantId: string) {
+  async create(dto: CreateCategoryDto, tenantId: string) {
+    const last = await this.categoryRepo.maximum('position', { tenantId });
     const category = this.categoryRepo.create({
       name: dto.name,
+      position: (last ?? -1) + 1,
       tenantId,
     });
     return this.categoryRepo.save(category);
@@ -100,6 +107,20 @@ export class CategoriesService {
   async remove(id: string, tenantId: string) {
     const category = await this.findOneOrFail(id, tenantId);
     await this.categoryRepo.softRemove(category);
+  }
+
+  // Guarda el orden recibido. Los ids ajenos al local se rechazan.
+  async reorder(ids: string[], tenantId: string): Promise<void> {
+    await this.categoryRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(Category);
+      const own = await repo.countBy({ id: In(ids), tenantId });
+      if (own !== ids.length) {
+        throw new BadRequestException('El orden incluye elementos inexistentes');
+      }
+      for (const [position, id] of ids.entries()) {
+        await repo.update({ id, tenantId }, { position });
+      }
+    });
   }
 
   async activate(id: string, tenantId: string): Promise<CategoryResponseDto> {
