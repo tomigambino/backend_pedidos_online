@@ -1,111 +1,46 @@
-# Performance Testing Infrastructure
+# Prueba de carga
 
-This folder contains the isolated infrastructure for performance testing, completely separate from production code.
+Enciende en la PC el mismo sistema que iría al servidor ([`deploy/`](../../deploy/README.md)), con los cuatro servicios compartiendo 2 hilos de CPU, y simula una noche de mucho trabajo. Usa una base propia: no toca la de desarrollo.
 
-## Structure
-
-```
-perf-testing/
-├── docker-compose.yml    # PostgreSQL 16 container for testing
-├── seed.ts              # Deterministic seed script
-├── k6/                  # k6 load test scripts (to be added)
-└── README.md            # This file
-```
-
-## Prerequisites
-
-- Docker & Docker Compose
-- Node.js with project dependencies installed (`npm install` from backend root)
-
-## Quick Start
-
-### 1. Start the PostgreSQL test database
+Necesita Docker y el repositorio del frontend al lado de este. Los comandos se corren desde `backend_pedidos/`.
 
 ```bash
-cd perf-testing
-docker-compose up -d
+npm run perf -- up            # construye y enciende todo en http://localhost:8080
+npm run perf -- seed          # 90 locales con 6 meses de pedidos (borra lo anterior, tarda 2 minutos)
+npm run perf -- carga         # clientes y dueños de 80 locales, 75 segundos
+npm run perf -- seguimiento   # 1.000 clientes siguiendo su pedido en vivo
+npm run perf -- compose stop  # apaga sin borrar los datos
+npm run perf -- down          # apaga y borra los datos
 ```
 
-This starts PostgreSQL 16 on **port 5433** (to avoid conflicts with development DB on 5432):
-- Database: `pedilo_perf_test`
-- User: `perf_user`
-- Password: `perf_pass`
-- Data persists in named volume `perf_test_pgdata`
+Se entra al panel con `local-1@perf.test` (hasta `local-90`) y la clave `perfpass123`.
 
-### 2. Run the deterministic seed
+`carga` acepta opciones: `npm run perf -- carga -e PEDIDOS=150 -e LOCALES=80 -e DURACION=60s`. `PEDIDOS` son los pedidos por hora de cada local. `seguimiento` acepta la cantidad de conexiones y los segundos: `npm run perf -- seguimiento 1000 60`. Se pueden correr los dos a la vez, en dos terminales.
 
-```bash
-# From the backend root (backend_pedidos/)
-DATABASE_URL_PERF="postgresql://perf_user:perf_pass@localhost:5433/pedilo_perf_test" npm run seed:perf
-```
+## Qué simula
 
-This creates:
-- 1 tenant: `perf-test`
-- 1 user: `perf@test.com` / `perfpass123` (role: OWNER, linked to `perf-test` tenant)
-- 20 categories: "Categoría 1"..."Categoría 20"
-- 100 products: "Producto 1"..."Producto 100" (5 per category, deterministic prices)
-- 1000 customers: "Cliente 1"..."Cliente 1000" (deterministic phones)
-- 1000 orders distributed over last 60 days with 1-5 items each, deterministic statuses
+- **Clientes:** cada uno con su IP. Abren el inicio con sus archivos, miran el menú y 1 de cada 5 pide y abre el seguimiento.
+- **Dueños:** el panel abierto en Pedidos, que consulta cada 15 segundos, y el avance de los pedidos hasta entregarlos.
 
-The seed is **idempotent** - running it again cleans up existing `perf-test` tenant data and re-inserts fresh data.
+La prueba falla si se pierde un pedido, si hay errores o si el 95 % de las respuestas de alguna pantalla tarda más de 1 segundo.
 
-### 3. Verify the data
+## Resultados del 2026-12-22
 
-```bash
-# Connect to the test DB
-docker exec -it pedilo-perf-test-db psql -U perf_user -d pedilo_perf_test
+Ryzen 5 5500, 2 hilos para todo el sistema, 80 locales y 643.537 pedidos en la base (1,1 GB). Tiempos del 95 % de las respuestas:
 
-# Example queries
-SELECT COUNT(*) FROM tenants WHERE slug = 'perf-test';
-SELECT COUNT(*) FROM categories WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'perf-test');
-SELECT COUNT(*) FROM products WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'perf-test');
-SELECT COUNT(*) FROM orders WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'perf-test');
-SELECT COUNT(*) FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'perf-test'));
-SELECT COUNT(*) FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'perf-test'));
-```
+| Pedidos por hora y por local | Visitas por minuto | Menú | Crear pedido | Aviso del panel | Resultado |
+|---|---|---|---|---|---|
+| 30, con 1.000 seguimientos | 200 | 52 ms | 83 ms | 17 ms | Bien |
+| 150 | 1.000 | 201 ms | 109 ms | 38 ms | Bien |
+| 300 | 2.000 | 15 s | 251 ms | 114 ms | Se satura el frontend |
+| 600 | 4.000 | 4,3 s | 200 ms | 84 ms | Errores en 1,9 % de las respuestas |
 
-### 4. Tear down completely (clean slate)
+- Los 1.000 seguimientos recibieron el cambio de estado, con una demora de 99 ms (p95).
+- **Lo primero que se satura es el frontend**, que arma cada página en un solo hilo. La API y la base siguieron respondiendo rápido.
+- La memoria no fue un problema: entre los cuatro servicios usaron menos de 2 GB.
 
-```bash
-cd perf-testing
-docker-compose down -v
-```
+## Qué no mide
 
-The `-v` flag removes the named volume, wiping all data.
-
-## Test Credentials
-
-The seed creates a test user for authentication against protected endpoints:
-
-| Field | Value |
-|-------|-------|
-| **Email** | `perf@test.com` |
-| **Password** | `perfpass123` |
-| **Role** | `OWNER` |
-| **Tenant** | `perf-test` |
-
-> ⚠️ **Only for isolated performance testing environment.** These credentials are deterministic and public — never use in production or shared environments.
-
-### Login Example
-
-```bash
-curl -X POST http://localhost:3000/perf-test/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email": "perf@test.com", "password": "perfpass123"}'
-```
-
-Response includes `accessToken` for use with protected endpoints.
-
-## Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `DATABASE_URL_PERF` | Connection string for seed script | Required |
-
-## Expected Seed Duration
-
-Typical run: **~44 seconds** for full 1000 orders + items + customers on local hardware.
-
-## Next Steps
-
-Add k6 load test scripts in `perf-testing/k6/` to run performance benchmarks against the seeded data.
+- **Los núcleos de un VPS suelen ser más lentos** que los de esta PC, y a veces son compartidos. Hay que repetir la prueba en el servidor.
+- **Las fotos.** Los productos de prueba no tienen. Next las achica en el frontend, justo lo que se satura primero, aunque cada una se procesa una vez y queda guardada.
+- HTTPS, la red real y la pestaña de un cliente navegando sin recargar.
