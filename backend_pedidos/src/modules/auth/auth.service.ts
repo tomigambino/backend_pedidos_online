@@ -12,6 +12,7 @@ import { User } from './entities/user.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 import { UserRole } from '../../common/enums/user-role.enum';
 
@@ -93,6 +94,35 @@ export class AuthService {
 
   async closeAllSessions(userId: string): Promise<void> {
     await this.userRepo.increment({ id: userId }, 'tokenVersion', 1);
+  }
+
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+  ): Promise<{ accessToken: string }> {
+    const user = await this.userRepo.findOneByOrFail({ id: userId });
+    const wrongPassword = 'La contraseña actual no es correcta';
+    if (!(await bcrypt.compare(dto.currentPassword, user.password))) {
+      // 400 y no 401: la sesión sigue siendo válida.
+      throw new BadRequestException(wrongPassword);
+    }
+
+    // Se compara el hash anterior para que, entre dos cambios simultáneos, el
+    // segundo no pise al primero.
+    const result = await this.userRepo.update(
+      { id: userId, password: user.password },
+      {
+        password: await bcrypt.hash(dto.newPassword, 10),
+        tokenVersion: () => 'token_version + 1',
+      },
+    );
+    if (!result.affected) throw new BadRequestException(wrongPassword);
+
+    return {
+      accessToken: this.signToken(
+        await this.userRepo.findOneByOrFail({ id: userId }),
+      ),
+    };
   }
 
   async getMe(userId: string) {

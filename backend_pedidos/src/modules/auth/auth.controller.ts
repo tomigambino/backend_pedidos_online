@@ -13,6 +13,7 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { JwtAuthGuard } from './guards/jwt-auth/jwt-auth.guard';
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
@@ -29,6 +30,13 @@ function sessionCookieOptions(): CookieOptions {
   };
 }
 
+function setSessionCookie(res: Response, accessToken: string): void {
+  res.cookie(SESSION_COOKIE, accessToken, {
+    ...sessionCookieOptions(),
+    maxAge: SESSION_MAX_AGE_MS,
+  });
+}
+
 @Controller()
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -40,10 +48,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { accessToken } = await this.authService.register(dto);
-    res.cookie(SESSION_COOKIE, accessToken, {
-      ...sessionCookieOptions(),
-      maxAge: SESSION_MAX_AGE_MS,
-    });
+    setSessionCookie(res, accessToken);
     return { success: true };
   }
 
@@ -54,10 +59,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { accessToken } = await this.authService.login(dto);
-    res.cookie(SESSION_COOKIE, accessToken, {
-      ...sessionCookieOptions(),
-      maxAge: SESSION_MAX_AGE_MS,
-    });
+    setSessionCookie(res, accessToken);
     return { success: true };
   }
 
@@ -77,6 +79,23 @@ export class AuthController {
   ) {
     await this.authService.closeAllSessions(req.user.userId);
     res.clearCookie(SESSION_COOKIE, sessionCookieOptions());
+  }
+
+  // Cierra las demás sesiones. Esta sigue abierta con una cookie nueva.
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(204)
+  @Post('auth/change-password')
+  async changePassword(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: ChangePasswordDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { accessToken } = await this.authService.changePassword(
+      req.user.userId,
+      dto,
+    );
+    setSessionCookie(res, accessToken);
   }
 
   @UseGuards(JwtAuthGuard)

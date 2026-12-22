@@ -40,7 +40,7 @@ npm run test:e2e:down   # apaga la base de los e2e y borra sus datos
 ## Reglas de negocio
 
 ### Aislamiento entre locales
-- Todas las rutas llevan `/:tenant`, salvo `GET /`, `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/logout-all` y `GET /auth/me`.
+- Todas las rutas llevan `/:tenant`, salvo `GET /`, `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/logout-all`, `POST /auth/change-password` y `GET /auth/me`.
 - Rutas públicas: el `tenantId` sale del slug, por `TenantMiddleware`. Una ruta pública nueva hay que registrarla en `app.module.ts`.
 - Rutas privadas: llevan `JwtAuthGuard` y el `tenantId` sale solo del JWT.
 - Se obtiene siempre con `@TenantId()`. Nunca se acepta en body, query params ni headers.

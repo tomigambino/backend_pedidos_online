@@ -354,4 +354,109 @@ describe('Autenticación', () => {
         .expect(401);
     });
   });
+
+  describe('POST /auth/change-password', () => {
+    const NEW_PASSWORD = 'nueva-clave-456';
+
+    const loginWith = (password: string) =>
+      request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: EMAIL, password });
+    const me = (cookie: string) =>
+      request(app.getHttpServer()).get('/auth/me').set('Cookie', cookie);
+    const change = (cookie: string, body: object) =>
+      request(app.getHttpServer())
+        .post('/auth/change-password')
+        .set('Cookie', cookie)
+        .send(body);
+
+    let cookie: string;
+
+    beforeEach(async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/register')
+        .send(registerBody())
+        .expect(201);
+      cookie = accessCookie(res);
+    });
+
+    it('cambia la contraseña, mantiene esta sesión y cierra las demás', async () => {
+      const other = accessCookie(await loginWith(PASSWORD).expect(201));
+
+      const res = await change(cookie, {
+        currentPassword: PASSWORD,
+        newPassword: NEW_PASSWORD,
+      }).expect(204);
+
+      await me(accessCookie(res)).expect(200);
+      await me(cookie).expect(401);
+      await me(other).expect(401);
+      await loginWith(PASSWORD).expect(401);
+      await loginWith(NEW_PASSWORD).expect(201);
+    });
+
+    it('con la contraseña actual incorrecta no cambia nada → 400', async () => {
+      const res = await change(cookie, {
+        currentPassword: 'incorrecta',
+        newPassword: NEW_PASSWORD,
+      }).expect(400);
+
+      expect(res.body.message).toBe('La contraseña actual no es correcta');
+      await me(cookie).expect(200);
+      await loginWith(PASSWORD).expect(201);
+    });
+
+    it.each([
+      ['de 7 caracteres', 'a'.repeat(7)],
+      ['de 73 caracteres', 'a'.repeat(73)],
+    ])('rechaza una contraseña nueva %s → 400', async (_, newPassword) => {
+      await change(cookie, { currentPassword: PASSWORD, newPassword }).expect(
+        400,
+      );
+      await loginWith(PASSWORD).expect(201);
+    });
+
+    it('no toca la contraseña de otro usuario', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send(registerBody({ email: 'otro@negocio.test', tenantSlug: 'otro' }))
+        .expect(201);
+
+      await change(cookie, {
+        currentPassword: PASSWORD,
+        newPassword: NEW_PASSWORD,
+      }).expect(204);
+
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'otro@negocio.test', password: PASSWORD })
+        .expect(201);
+    });
+
+    it('dos cambios simultáneos: vale uno solo', async () => {
+      const results = await Promise.all(
+        ['primera-clave', 'segunda-clave'].map((newPassword) =>
+          change(cookie, { currentPassword: PASSWORD, newPassword }),
+        ),
+      );
+      expect(results.filter((r) => r.status === 204)).toHaveLength(1);
+    });
+
+    it('pasado el límite de intentos → 429', async () => {
+      const attempt = () =>
+        change(cookie, {
+          currentPassword: 'incorrecta',
+          newPassword: NEW_PASSWORD,
+        });
+      for (let i = 0; i < 10; i++) await attempt().expect(400);
+      await attempt().expect(429);
+    });
+
+    it('exige sesión → 401', async () => {
+      await change('', {
+        currentPassword: PASSWORD,
+        newPassword: NEW_PASSWORD,
+      }).expect(401);
+    });
+  });
 });

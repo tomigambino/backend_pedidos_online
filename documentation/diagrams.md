@@ -476,6 +476,7 @@ stateDiagram-v2
 | Registrarse | Registra negocio + usuario owner; el resto de la configuración se completa luego |
 | Consultar perfil | `GET /auth/me` devuelve `email`, `tenantSlug`, `tenantName` |
 | Cerrar sesión | `POST /auth/logout` en este dispositivo, `POST /auth/logout-all` en todos |
+| Cambiar contraseña | `POST /auth/change-password`. Cierra las demás sesiones |
 
 **Pedidos**
 
