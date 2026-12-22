@@ -555,7 +555,7 @@ del día operativo: `inicio` es el cierre real (`closingTime`) del turno del dí
 medianoche (o `00:00` AR del día si no arrastra) y `fin` es el cierre real del último turno del día que
 cruza medianoche (o `00:00` AR del día siguiente). Por ejemplo, un pedido de las `01:30` del sábado cuenta
 en la jornada del viernes si el turno del viernes cierra a las `02:00`. Sin turnos configurados, la jornada
-es el día calendario. Los pedidos cancelados **no** se incluyen en `revenueToday`.
+es el día calendario. Los pedidos cancelados y los no retirados **no** se incluyen en `revenueToday`.
 
 **Respuesta:**
 ```json
@@ -1046,7 +1046,7 @@ Hello World!
 
 > Los tres valores se calculan sobre la **jornada actual** (día operativo completo, ventana `[inicio, fin)`,
 > no la medianoche fija). `revenueToday` suma el `total` de los pedidos de la jornada **excepto** los
-> cancelados; `ordersToday` sí los incluye; `pendingOrders` cuenta los `PENDIENTE` creados dentro de la
+> cancelados y los no retirados; `ordersToday` sí los incluye; `pendingOrders` cuenta los `PENDIENTE` creados dentro de la
 > jornada. Todo calculado en zona horaria Argentina (ART, UTC-3).
 
 #### `TenantConfigResponseDto`

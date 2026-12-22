@@ -133,6 +133,28 @@ describe('Máquina de estados de pedidos', () => {
     });
   });
 
+  describe('Facturación de la jornada', () => {
+    it('no suma los pedidos cancelados ni los no retirados', async () => {
+      const token = signToken(app, fixture.userA, fixture.tenantA);
+      await createOrder();
+      const cancelled = await createOrder();
+      const notPickedUp = await createOrder();
+      await setOrderStatus(app, cancelled.id, 'CANCELADO');
+      await setOrderStatus(app, notPickedUp.id, 'NO_RETIRADO');
+
+      const res = await request(app.getHttpServer())
+        .get(`/${SLUG_A}/orders/admin/stats`)
+        .set(auth(token));
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        ordersToday: 3,
+        revenueToday: 1000,
+        pendingOrders: 1,
+      });
+    });
+  });
+
   describe('Bloque A: máquina de estados', () => {
     const STATES = [
       'PENDIENTE',

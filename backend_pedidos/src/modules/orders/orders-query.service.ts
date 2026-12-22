@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import {
   And,
   Brackets,
+  In,
   LessThan,
   MoreThanOrEqual,
   Not,
@@ -150,7 +151,7 @@ export class OrdersQueryService {
         where: {
           tenantId,
           createdAt: inJornada,
-          status: Not(OrderStatus.CANCELADO),
+          status: Not(In([OrderStatus.CANCELADO, OrderStatus.NO_RETIRADO])),
         },
       }),
     ]);
