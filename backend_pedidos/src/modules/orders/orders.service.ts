@@ -16,6 +16,7 @@ import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
 import { VALID_TRANSITIONS } from './constants/order-transitions';
+import { getAppUrl } from '../../common/utils/app-url.util';
 import { OrderStatus } from '../../common/enums/order-status.enum';
 import { DeliveryType } from '../../common/enums/delivery-type.enum';
 import { OrderOrigin } from '../../common/enums/order-origin.enum';
@@ -32,8 +33,6 @@ import { buildWhatsappMessage } from './utils/whatsapp-message.util';
 // Primer número de pedido de cada jornada. No arranca en 1 para no revelar
 // cuántos pedidos lleva el local.
 const FIRST_ORDER_NUMBER = 100;
-
-const DEFAULT_APP_URL = 'http://localhost:3000';
 
 // Demora habitual del local, en minutos, según cómo se entrega el pedido.
 function delayMinutesFor(tenant: Tenant, deliveryType: DeliveryType): number {
@@ -400,17 +399,13 @@ export class OrdersService {
       );
     }
 
-    const message = buildWhatsappMessage(order, tenant, this.appUrl());
+    const message = buildWhatsappMessage(
+      order,
+      tenant,
+      getAppUrl(this.configService),
+    );
     const encoded = encodeURIComponent(message);
     return { url: `https://wa.me/${phone}?text=${encoded}`, message };
-  }
-
-  // Se lee al usarla y no en una constante del módulo: este archivo se importa
-  // antes de que ConfigModule cargue el .env.
-  private appUrl(): string {
-    return this.configService
-      .get<string>('APP_URL', DEFAULT_APP_URL)
-      .replace(/\/+$/, '');
   }
 
   private async findOneOrFail(
