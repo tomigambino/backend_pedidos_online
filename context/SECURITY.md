@@ -9,6 +9,7 @@ Al resolver un punto, tildarlo acá y anotar cómo quedó.
 - [x] **[Alta] Pedidos con renglones ilimitados (probado).** Cada renglón hacía una consulta a la base, sin tope. Con 10 pedidos de 1.400 renglones desde una sola IP, el menú de todos los locales pasaba de 6 ms a 3,3 s.
   - Ahora hay un máximo de 50 renglones (`MAX_ORDER_ITEMS`) y 100 unidades por renglón (`MAX_ITEM_QUANTITY`), y los productos se buscan en una sola consulta (`ProductsService.findForOrder()`).
   - Repetida la prueba: los pedidos de 1.400 renglones dan `400` y el menú tardó como mucho 95 ms. Con 10 pedidos de 50 renglones, 54 ms.
+- [x] **[Alta] No se podía cambiar la contraseña.** Se cambia desde el menú de la cuenta (`POST /auth/change-password`), que pide la actual y cierra las demás sesiones. Falta recuperarla cuando se olvida: está en "Antes de publicar".
 - [x] **[Media] Cambio de teléfono con el enlace de seguimiento (probado).** `PATCH /:tenant/orders/:uuid/customer/phone` era público y funcionaba incluso con el pedido entregado. Se eliminó: ninguna pantalla lo usaba.
 
 ## Pendiente de una decisión de Tomás
@@ -18,10 +19,14 @@ Al resolver un punto, tildarlo acá y anotar cómo quedó.
   - Una cuenta puede subir imágenes a Cloudinary casi sin límite (solo rige el global de 100.000 por minuto). No se probó.
   - Acepta `admin`, `register` y `auth` como slug, que chocan con rutas del sistema. Hace falta una lista de nombres reservados.
   - Revela si un email ya tiene cuenta (`Email ya registrado`).
-- [ ] **[Alta] No se puede cambiar ni recuperar la contraseña.** Si a un dueño se la roban, cerrar todas las sesiones no alcanza, porque el ladrón vuelve a entrar. Recomendado antes del primer local real, al menos el cambio desde el panel. Al cambiarla hay que aumentar `tokenVersion`.
 
 ## Antes de publicar (servidor)
 
+- [ ] **[Alta] Recuperar la contraseña olvidada.** Plan aprobado por Tomás el 2026-12-22. El dueño tiene que poder hacerlo solo.
+  - **Etapa 2, el enlace:** tabla `password_reset_tokens` (usuario, hash del código, vencimiento y uso), `POST /auth/reset-password` y la pantalla `/admin/restablecer`. Además, un comando que genera el enlace a mano, por si falla el email.
+  - **Etapa 3, el email:** `POST /auth/forgot-password` y la pantalla `/admin/recuperar`, a la que tiene que llevar "¿Olvidaste la clave?" del login. Se manda con Resend (plan gratis). Hacen falta el dominio, sus registros DNS y la cuenta de Resend. En desarrollo, el enlace se muestra en la consola.
+  - **Reglas:** el enlace vence a los 30 minutos, sirve una sola vez y lleva el código después del `#`. Hasta 3 emails por hora por cuenta, además del límite por IP. La respuesta es la misma, y tarda lo mismo, exista o no el email. Al usarlo se aumenta `tokenVersion` y se anulan los demás enlaces. No sirve para usuarios desactivados.
+  - El email del dueño tiene que ser correcto: hay que confirmarlo al dar de alta el local.
 - [ ] **[Alta] El puerto de la API no tiene que quedar accesible desde internet**, solo a través de nginx. Entrando directo se puede falsear `X-Forwarded-For` y saltear los límites: 30 intentos de login seguidos sin bloqueo **(probado)**.
 - [ ] **[Alta] `X-Forwarded-For` en nginx.** Detalle en [PENDING.md](PENDING.md).
 - [ ] **[Alta] `synchronize: true`** → migraciones. Puede borrar datos al cambiar el esquema.
