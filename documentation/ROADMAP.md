@@ -12,6 +12,7 @@
 - Conciliación bancaria automática con CVU único por pedido (Chytapay, Cucuru u otra herramienta)
 - Control de stock con actualización automática por venta
 - Extras en los pedidos (ej. agregar carne, cheddar)
+- Vista previa del link de cada local al compartirlo (por ejemplo, por WhatsApp): mostrar su nombre, descripción y logo. Hoy todas las páginas se llaman "Pedilo".
 
 ---
 
