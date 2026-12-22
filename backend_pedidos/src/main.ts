@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { checkProductionEnv } from './core/config/check-production-env';
 import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
@@ -7,6 +8,7 @@ import helmet from 'helmet';
 import cookieParser = require('cookie-parser');
 
 async function bootstrap() {
+  checkProductionEnv(process.env);
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   app.set('trust proxy', 1);
