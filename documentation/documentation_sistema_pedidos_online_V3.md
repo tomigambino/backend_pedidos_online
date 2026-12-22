@@ -565,10 +565,9 @@ IP (`req.ip`) en una ventana de 60 s:
 | `POST /auth/reset-password` | 10 / 60 s |
 | `POST /:tenant/orders` (crear pedido) | 10 / 60 s |
 
-> **Requisito de despliegue:** el contador depende de `X-Forwarded-For`. En producción nginx debe
-> enviar `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` porque la app usa
-> `trust proxy: 1`. Sin ese header, `req.ip` es la IP del proxy y **todos los clientes comparten un
-> único contador**. Bloqueante antes de desplegar.
+> **En el servidor:** la app usa `trust proxy: 1` y nginx informa la IP de cada conexión en
+> `X-Forwarded-For`, sin aceptar la que mande el cliente (`deploy/nginx/nginx.conf`). Sin ese header,
+> todos los clientes compartirían un único contador.
 
 **Cookie de sesión**
 
@@ -578,7 +577,7 @@ IP (`req.ip`) en una ventana de 60 s:
 **CORS**
 
 - Configurado en `main.ts` con `origin: process.env.CORS_ORIGIN ?? '*'` y `credentials: true`, métodos `GET, POST, PATCH, DELETE`.
-- Si `CORS_ORIGIN` no está definido, el origen es comodín (`*`) combinado con `credentials: true`, una combinación insegura en producción.
+- Si `CORS_ORIGIN` no está definido, el origen es comodín (`*`). En producción la API no arranca sin `CORS_ORIGIN`, `APP_URL` y `JWT_SECRET`, ni con `CORS_ORIGIN=*`.
 
 **Carga de archivos (multipart)**
 
@@ -597,8 +596,7 @@ IP (`req.ip`) en una ventana de 60 s:
 
 - Las rutas protegidas toman el `tenant_id` del JWT, nunca del body o de los query params, lo que evita IDOR entre negocios.
 
-> **Pendientes (ver `PENDING.md`):** header `X-Forwarded-For` en nginx (bloqueante de despliegue),
-> `CORS_ORIGIN` obligatorio en producción y validación de MIME por magic bytes en las subidas.
+> **Pendiente (ver `PENDING.md`):** validación de MIME por magic bytes en las subidas.
 
 ## 7. Casos de Uso Principales
 

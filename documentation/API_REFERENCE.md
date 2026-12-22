@@ -1182,11 +1182,9 @@ Todos los límites cuentan **por IP** (`req.ip`), en una ventana de 60 s. En las
 pasan el límite se incluyen `X-RateLimit-Limit`, `X-RateLimit-Remaining` y `X-RateLimit-Reset`
 (segundos); el `429` trae `Retry-After` y el mensaje "Demasiados intentos. Esperá un minuto y volvé a probar.".
 
-> **Requisito de despliegue:** el contador depende de `X-Forwarded-For`. En producción nginx
-> debe enviar `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` porque la app usa
-> `trust proxy: 1`. Sin ese header, `req.ip` es la IP del proxy y **todos los clientes comparten
-> un único contador** (por ejemplo, un local con tráfico bloquearía los pedidos de sus propios
-> clientes). Bloqueante antes de desplegar.
+> **En el servidor:** la app usa `trust proxy: 1` y nginx informa la IP de cada conexión en
+> `X-Forwarded-For`, sin aceptar la que mande el cliente (`deploy/nginx/nginx.conf`). Sin ese header,
+> todos los clientes compartirían un único contador.
 
 ### Límites de subida de imágenes
 
@@ -1228,7 +1226,7 @@ en inglés (`"File too large"`), mientras que el rechazo por MIME trae el detall
 - **Autenticación:** Las rutas marcadas con 🔒 requieren un JWT. El token se puede enviar vía header `Authorization: Bearer <token>` **o** como cookie HttpOnly `access_token` (la estrategia JWT busca en ambas). Se obtiene de `POST /auth/login` o `POST /auth/register` (ambos setean la cookie `access_token`; el token no viene en el body). El guard no valida que el `tenantId` del token coincida con el `:tenant` de la URL: el aislamiento depende del `where tenantId = ...` de cada consulta.
 - **Rate limiting:** global **100000 req/60s**, con límites más estrictos en 5 rutas (incluido `POST /:tenant/orders`, 10 req/min). Todos cuentan por IP (`req.ip`). Ver [Rate limiting](#rate-limiting).
 - **Menú público:** se arma con `GET /:tenant/categories` + `GET /:tenant/products`. No existe `/menu`.
-- **CORS:** `origin` configurable vía `CORS_ORIGIN` (default `*`), `credentials: true`, métodos `GET/POST/PATCH/DELETE`.
+- **CORS:** `origin` configurable vía `CORS_ORIGIN` (default `*`; obligatorio en producción), `credentials: true`, métodos `GET/POST/PATCH/DELETE`.
 - **Seguridad:** Helmet aplicado globalmente para headers de seguridad HTTP.
 - **Validación:** `ValidationPipe` global con `transform: true`, `whitelist: true`, `forbidNonWhitelisted: true`. Todos los bodies se transforman y validan automáticamente. Los `:id` / `:uuid` usan `ParseUUIDPipe`.
 - **Códigos de respuesta en borrados:** los handlers que retornan `void` responden `200 OK` con cuerpo vacío. Devuelven `204` solo las rutas para ordenar el menú, las de cerrar sesión y las de cambiar la contraseña.

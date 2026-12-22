@@ -24,6 +24,7 @@ API multi-tenant para locales de comida: cada local tiene su menú público, sus
 ```bash
 npm run start:dev       # API en http://localhost:3000
 npm run build
+npm run perf -- up      # sistema completo en Docker, para pruebas de carga (perf-testing/README.md)
 npm run password-link -- duenio@local.com   # enlace para que un dueño elija una clave nueva
 npm run test:e2e:up     # levanta la base de los e2e (Docker, puerto 5434)
 npm run test:e2e
@@ -86,6 +87,7 @@ npm run test:e2e:down   # apaga la base de los e2e y borra sus datos
 | `documentation/horario.md` | Decisiones sobre horarios y cruce de medianoche |
 | `context/PENDING.md` | Deuda técnica y errores conocidos |
 | `context/SECURITY.md` | Análisis de seguridad: qué se resolvió y qué falta |
+| `deploy/README.md` | Despliegue: compose de producción y nginx |
 | `documentation/ROADMAP.md` | Funcionalidades por hacer |
 
 Las skills están en `.claude/skills/`: `tenant-isolation`, `order-state-machine`, `snapshot-order-items` y `soft-delete`.

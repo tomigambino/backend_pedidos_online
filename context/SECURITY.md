@@ -17,7 +17,7 @@ Al resolver un punto, tildarlo acá y anotar cómo quedó.
 - [ ] **[Alta] Registro abierto (probado).** Tomás todavía no decidió si implementa el registro público o lo elimina. **No tocarlo hasta que lo defina.** Si queda abierto, hay que resolver:
   - No se verifica el email: se puede usar el de otra persona.
   - Una cuenta puede subir imágenes a Cloudinary casi sin límite (solo rige el global de 100.000 por minuto). No se probó.
-  - Acepta `admin`, `register` y `auth` como slug, que chocan con rutas del sistema. Hace falta una lista de nombres reservados.
+  - Acepta `admin`, `api`, `register` y `auth` como slug, que chocan con rutas del sistema. Hace falta una lista de nombres reservados.
   - Revela si un email ya tiene cuenta (`Email ya registrado`).
 
 ## Antes de publicar (servidor)
@@ -27,13 +27,13 @@ Al resolver un punto, tildarlo acá y anotar cómo quedó.
   - **Etapa 3, el email:** falta. `POST /auth/forgot-password` (el enlace ya lo arma `PasswordResetService.createLink()`) y la pantalla `/admin/recuperar`, a la que tiene que llevar "¿Olvidaste la clave?" del login. Se manda con Resend (plan gratis). Hacen falta el dominio, sus registros DNS y la cuenta de Resend. En desarrollo, el enlace se muestra en la consola.
   - **Reglas:** el enlace vence a los 30 minutos, sirve una sola vez y lleva el código después del `#`. Hasta 3 emails por hora por cuenta, además del límite por IP. La respuesta es la misma, y tarda lo mismo, exista o no el email. Al usarlo se aumenta `tokenVersion` y se anulan los demás enlaces. No sirve para usuarios desactivados.
   - El email del dueño tiene que ser correcto: hay que confirmarlo al dar de alta el local.
-- [ ] **[Alta] El puerto de la API no tiene que quedar accesible desde internet**, solo a través de nginx. Entrando directo se puede falsear `X-Forwarded-For` y saltear los límites: 30 intentos de login seguidos sin bloqueo **(probado)**.
-- [ ] **[Alta] `X-Forwarded-For` en nginx.** Detalle en [PENDING.md](PENDING.md).
+- [x] **[Alta] El puerto de la API no queda accesible desde internet.** En `deploy/docker-compose.yml` solo nginx publica un puerto.
+- [x] **[Alta] `X-Forwarded-For` en nginx (probado).** nginx pisa lo que manda el cliente: 12 intentos de login con IP falsas se bloquean en el 11.
 - [ ] **[Alta] `synchronize: true`** → migraciones. Puede borrar datos al cambiar el esquema.
-- [ ] **[Alta] Variables de producción:** `NODE_ENV=production` (sin eso la cookie viaja sin `Secure`), un `JWT_SECRET` nuevo y largo, `CORS_ORIGIN`, y un usuario de base propio en lugar de `postgres`.
-- [ ] **[Alta] Mismo dominio para la API y el panel.** La cookie de sesión no lleva `Domain`: con subdominios distintos, el servidor de Next no la recibe y el panel no funciona.
+- [ ] **[Alta] Variables de producción.** La API ya no arranca si falta `CORS_ORIGIN`, `APP_URL` o `JWT_SECRET`, y el compose define `NODE_ENV=production` y un usuario de base propio. Falta completar `deploy/.env` en el servidor con claves nuevas.
+- [x] **[Alta] Mismo dominio para la API y el panel (probado).** La API está en `/api`.
 - [ ] **[Alta] No correr `database/seed.sql` en producción:** crea un usuario cuya contraseña está escrita en el repositorio.
-- [ ] **[Media] Límite de conexiones al seguimiento en vivo.** Aceptó 300 simultáneas desde una IP **(probado)**. Se resuelve con `limit_conn` en nginx.
+- [x] **[Media] Límite de conexiones al seguimiento en vivo (probado).** 50 por IP, en nginx.
 - [ ] **[Baja] Limitar las imágenes a la cuenta propia de Cloudinary.** `next.config.ts` (frontend) acepta cualquier cuenta de `res.cloudinary.com`, así que un tercero podría usar `/_next/image` para procesar imágenes suyas con nuestro servidor. Agregar `pathname: '/<cuenta>/**'` al `remotePatterns`, con la cuenta que se use en producción (`CLOUDINARY_CLOUD_NAME`). Antes, revisar que no haya imágenes guardadas de otra cuenta: dejarían de verse.
 
 ## Mejoras del código

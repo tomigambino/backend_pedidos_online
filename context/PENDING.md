@@ -3,12 +3,7 @@
 > El análisis de seguridad del 2026-12-22 y su estado están en [SECURITY.md](SECURITY.md).
 
 ## Seguridad / infraestructura
-- [ ] **[Alta] BLOQUEANTE DE DESPLIEGUE** — Configurar nginx en prod con
-      `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` (necesario para que
-      `trust proxy: 1` funcione correctamente). Sin este header, `req.ip` es la IP del proxy:
-      con el `@Throttle` de 10/min en `POST /:tenant/orders` (cuenta por IP) **todas las requests
-      de todos los usuarios comparten un único contador**, y un local con tráfico bloquearía a sus
-      propios clientes. No desplegar hasta cerrarlo.
+- [x] **[Alta]** IP real del cliente detrás de nginx — **Resuelto** en `deploy/nginx/nginx.conf`: informa la IP de la conexión y descarta la que mande el cliente.
 - [ ] Revisar `trust proxy` si se agrega CDN/LB delante de nginx (pasaría a 2+ hops)
 - [ ] `synchronize: true` → pasar a migraciones antes de deploy
 - [ ] [Baja] products.controller.ts:55,66; tenants.controller.ts:35-40 — El `fileFilter` de las
@@ -69,7 +64,7 @@
 - [ ] [Baja] categories.controller.ts:68-70; products.controller.ts:78-80; tenants.controller.ts — Los DELETE devuelven 200 con cuerpo vacío en vez de 204 (decidir si se agrega @HttpCode(204) o se deja).
 - [ ] [Baja] categories.service.ts, products.service.ts — Restore/recover de Category y Product no implementado en el MVP.
 - [X] [Media] lib/context/CartContext.tsx:21 — Frontend: CartContext usa la clave única 'cart' en localStorage, compartida entre tenants; al navegar a otro negocio en el mismo navegador se mezclan carritos.
-- [ ] [Baja] main.ts:15-19 — CORS cae a `origin: '*'` (línea 16) combinado con `credentials: true` (línea 17) si falta `CORS_ORIGIN`; con la cookie HttpOnly `access_token` el panel deja de funcionar. No queda expuesto: los navegadores bloquean `*` con credenciales. No hay validación en el arranque (no existe un módulo de configuración que la haga). Arreglo propuesto: validar `CORS_ORIGIN` al bootear en `main.ts` y fallar el arranque en producción si no está definida.
+- [x] [Baja] `CORS_ORIGIN` sin definir caía a `*` — **Resuelto**: en producción la API no arranca si falta `CORS_ORIGIN`, `APP_URL` o `JWT_SECRET` (`core/config/check-production-env.ts`).
 - [x] [Media] orders.service.ts — **Resuelto en el backend**: `create()` rechaza con `400` los pedidos con el local cerrado. El bloqueo en el frontend también está (ítem aparte).
 - [x] [Media] `is_open` es un interruptor manual y los horarios no abren ni cierran el local — **Resuelto en el frontend**: sigue siendo manual y `ShopStatusCard` aclara en el panel si entran pedidos, combinándolo con los horarios.
 - [x] [Baja] CU-07 (botón "Recibir actualizaciones por WhatsApp") — **Resuelto**: se eliminó `PATCH /:tenant/orders/:uuid/customer/phone`. Ninguna pantalla lo usaba y dejaba cambiar el teléfono a cualquiera con el enlace.
@@ -80,6 +75,8 @@
 - [ ] [Baja] Frontend: falta la UI para configurar `maxOrderTime` (hora tope de pedidos) en horarios y excepciones. Mientras tanto se calcula como el cierre menos la demora.
 - [x] [Media] El menú público y el panel mostraban hasta 100 productos — **Resuelto** en el frontend: `fetchAllPages` trae todas las páginas.
 - [x] [Baja] La tarjeta del pedido en el panel no mostraba la dirección ni el teléfono — **Resuelto**.
+- [ ] [Media] Frontend: abrir un local que no existe (`/cualquier-cosa`) da error 500 en vez de una página 404.
+- [ ] [Baja] El frontend arma las páginas en un solo hilo y es lo primero que se satura (ver `backend_pedidos/perf-testing/README.md`). Si hace falta más margen: correr dos copias o guardar unos segundos el menú en nginx.
 - [ ] [Baja] `order_adjustments` y `order_status_history` se guardan, pero ninguna pantalla los usa todavía.
 - [ ] [Baja] `npm audit` del backend: quedan 2 avisos moderados que dependen de pasar a TypeORM 1.
 - [ ] [Media] Frontend: Normalizar el diseño y layout de las cards (productos/pedidos) para garantizar uniformidad visual y evitar variaciones de altura o desalineaciones según el contenido o la cantidad de información de cada una.
