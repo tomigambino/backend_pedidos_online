@@ -1134,7 +1134,10 @@ Todos los endpoints `GET` que devuelven listas aceptan los mismos parámetros de
 Configuración global en `app.module.ts`:
 
 ```ts
-ThrottlerModule.forRoot([{ name: 'default', ttl: 60000, limit: 100000 }])
+ThrottlerModule.forRoot({
+  throttlers: [{ name: 'default', ttl: 60000, limit: 100000 }],
+  errorMessage: 'Demasiados intentos. Esperá un minuto y volvé a probar.',
+})
 ```
 
 Es decir, **100000 requests por ventana de 60s** para toda la API por defecto.
@@ -1152,7 +1155,7 @@ El resto de las rutas **no** tienen límite propio: responden al `ThrottlerGuard
 
 Todos los límites cuentan **por IP** (`req.ip`), en una ventana de 60 s. En las respuestas que
 pasan el límite se incluyen `X-RateLimit-Limit`, `X-RateLimit-Remaining` y `X-RateLimit-Reset`
-(segundos); el `429` trae `Retry-After`.
+(segundos); el `429` trae `Retry-After` y el mensaje "Demasiados intentos. Esperá un minuto y volvé a probar.".
 
 > **Requisito de despliegue:** el contador depende de `X-Forwarded-For`. En producción nginx
 > debe enviar `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` porque la app usa

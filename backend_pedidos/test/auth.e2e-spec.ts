@@ -198,6 +198,19 @@ describe('Autenticación', () => {
       expect(unknown.body.message).toBe(wrongPassword.body.message);
     });
 
+    it('pasado el límite de intentos avisa en español → 429', async () => {
+      const attempt = () =>
+        request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ email: EMAIL, password: 'incorrecta' });
+      for (let i = 0; i < 10; i++) await attempt().expect(401);
+
+      const res = await attempt().expect(429);
+      expect(res.body.message).toBe(
+        'Demasiados intentos. Esperá un minuto y volvé a probar.',
+      );
+    });
+
     it('valida el payload: falta la contraseña → 400', async () => {
       const res = await request(app.getHttpServer())
         .post('/auth/login')

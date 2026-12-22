@@ -26,13 +26,16 @@ import { Tenant } from './modules/tenants/entities/tenant.entity';
     ProductsModule,
     OrdersModule,
     ConfigModule.forRoot({ isGlobal: true }),
-    ThrottlerModule.forRoot([
-      {
-        name: 'default',
-        ttl: 60000,
-        limit: 100000,
-      },
-    ]),
+    ThrottlerModule.forRoot({
+      throttlers: [
+        {
+          name: 'default',
+          ttl: 60000,
+          limit: 100000,
+        },
+      ],
+      errorMessage: 'Demasiados intentos. Esperá un minuto y volvé a probar.',
+    }),
     TypeOrmModule.forRoot({
       type: 'postgres',
       host: process.env.DB_HOST,
