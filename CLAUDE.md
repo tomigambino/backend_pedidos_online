@@ -84,6 +84,7 @@ npm run test:e2e:down   # apaga la base de los e2e y borra sus datos
 | `documentation/diagrams.md` | Clases, entidad-relación y estados |
 | `documentation/horario.md` | Decisiones sobre horarios y cruce de medianoche |
 | `context/PENDING.md` | Deuda técnica y errores conocidos |
+| `context/SECURITY.md` | Análisis de seguridad: qué se resolvió y qué falta |
 | `documentation/ROADMAP.md` | Funcionalidades por hacer |
 
 Las skills están en `.claude/skills/`: `tenant-isolation`, `order-state-machine`, `snapshot-order-items` y `soft-delete`.

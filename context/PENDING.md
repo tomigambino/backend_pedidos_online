@@ -1,5 +1,7 @@
 # PENDING.md
 
+> El análisis de seguridad del 2026-12-22 y su estado están en [SECURITY.md](SECURITY.md).
+
 ## Seguridad / infraestructura
 - [ ] **[Alta] BLOQUEANTE DE DESPLIEGUE** — Configurar nginx en prod con
       `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` (necesario para que
@@ -67,7 +69,7 @@
 - [ ] [Baja] categories.controller.ts:68-70; products.controller.ts:78-80; tenants.controller.ts — Los DELETE devuelven 200 con cuerpo vacío en vez de 204 (decidir si se agrega @HttpCode(204) o se deja).
 - [ ] [Baja] categories.service.ts, products.service.ts — Restore/recover de Category y Product no implementado en el MVP.
 - [X] [Media] lib/context/CartContext.tsx:21 — Frontend: CartContext usa la clave única 'cart' en localStorage, compartida entre tenants; al navegar a otro negocio en el mismo navegador se mezclan carritos.
-- [ ] [Alta] main.ts:15-19 — CORS cae a `origin: '*'` (línea 16) combinado con `credentials: true` (línea 17) si falta `CORS_ORIGIN`; con la cookie HttpOnly `access_token` el login del panel deja de funcionar o queda inseguro. No hay validación en el arranque (no existe un módulo de configuración que la haga). Arreglo propuesto: validar `CORS_ORIGIN` al bootear en `main.ts` y fallar el arranque en producción si no está definida.
+- [ ] [Baja] main.ts:15-19 — CORS cae a `origin: '*'` (línea 16) combinado con `credentials: true` (línea 17) si falta `CORS_ORIGIN`; con la cookie HttpOnly `access_token` el panel deja de funcionar. No queda expuesto: los navegadores bloquean `*` con credenciales. No hay validación en el arranque (no existe un módulo de configuración que la haga). Arreglo propuesto: validar `CORS_ORIGIN` al bootear en `main.ts` y fallar el arranque en producción si no está definida.
 - [x] [Media] orders.service.ts — **Resuelto en el backend**: `create()` rechaza con `400` los pedidos con el local cerrado. El bloqueo en el frontend también está (ítem aparte).
 - [x] [Media] `is_open` es un interruptor manual y los horarios no abren ni cierran el local — **Resuelto en el frontend**: sigue siendo manual y `ShopStatusCard` aclara en el panel si entran pedidos, combinándolo con los horarios.
 - [x] [Baja] CU-07 (botón "Recibir actualizaciones por WhatsApp") — **Resuelto**: se eliminó `PATCH /:tenant/orders/:uuid/customer/phone`. Ninguna pantalla lo usaba y dejaba cambiar el teléfono a cualquiera con el enlace.
