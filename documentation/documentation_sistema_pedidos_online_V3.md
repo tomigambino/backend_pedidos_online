@@ -562,6 +562,7 @@ IP (`req.ip`) en una ventana de 60 s:
 | `POST /auth/register` | 5 / 60 s |
 | `POST /auth/login` | 10 / 60 s |
 | `POST /auth/change-password` | 10 / 60 s |
+| `POST /auth/reset-password` | 10 / 60 s |
 | `POST /:tenant/orders` (crear pedido) | 10 / 60 s |
 
 > **Requisito de despliegue:** el contador depende de `X-Forwarded-For`. En producción nginx debe
@@ -676,6 +677,7 @@ tenants                  → negocios registrados
                             created_at, updated_at)
 
 users                    → dueños de negocios
+password_reset_tokens    → enlaces de un solo uso para elegir una contraseña nueva
                            (id, tenant_id, email, password, role, is_active, token_version,
                             created_at, updated_at)
 

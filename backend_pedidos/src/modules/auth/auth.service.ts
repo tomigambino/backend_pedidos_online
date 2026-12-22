@@ -12,6 +12,7 @@ import { User } from './entities/user.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { cancelResetLinks } from './password-reset.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 import { UserRole } from '../../common/enums/user-role.enum';
@@ -109,14 +110,16 @@ export class AuthService {
 
     // Se compara el hash anterior para que, entre dos cambios simultáneos, el
     // segundo no pise al primero.
-    const result = await this.userRepo.update(
-      { id: userId, password: user.password },
-      {
-        password: await bcrypt.hash(dto.newPassword, 10),
-        tokenVersion: () => 'token_version + 1',
-      },
-    );
-    if (!result.affected) throw new BadRequestException(wrongPassword);
+    const password = await bcrypt.hash(dto.newPassword, 10);
+    await this.dataSource.transaction(async (manager) => {
+      const result = await manager.update(
+        User,
+        { id: userId, password: user.password },
+        { password, tokenVersion: () => 'token_version + 1' },
+      );
+      if (!result.affected) throw new BadRequestException(wrongPassword);
+      await cancelResetLinks(manager, userId);
+    });
 
     return {
       accessToken: this.signToken(

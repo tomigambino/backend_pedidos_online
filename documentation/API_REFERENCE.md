@@ -125,6 +125,27 @@ Rate limit: **10 req/min**
 
 ---
 
+### `POST /auth/reset-password` 🔓
+
+Elige una contraseña nueva con el código de un enlace. Responde `204`. **No requiere `:tenant`.**  
+Rate limit: **10 req/min**
+
+**Body:**
+```json
+{
+  "token": "<código del enlace>",
+  "newPassword": "otra-clave-segura"
+}
+```
+
+- El enlace es `<APP_URL>/admin/restablecer#<código>`, vence a los 30 minutos y sirve una sola vez. La base guarda solo el SHA-256 del código (`password_reset_tokens`).
+- `newPassword` tiene las mismas reglas que en `change-password`.
+- Cierra todas las sesiones del usuario y anula sus demás enlaces. `change-password` también los anula.
+- Responde `400` (`El enlace venció o ya se usó. Pedí uno nuevo.`) si el código no existe, venció o ya se usó, o si el usuario está desactivado.
+- El enlace se genera con `npm run password-link -- <email>` (en el servidor, `node dist/commands/password-link.js <email>`). Todavía no se envía por email.
+
+---
+
 ### `GET /auth/me` 🔒
 
 Devuelve la identidad del usuario autenticado. **No requiere `:tenant`.**
@@ -1151,6 +1172,7 @@ Algunas rutas la sobreescriben con `@Throttle`, que es más restrictivo:
 | `POST /auth/register` | 5 req/min | `@Throttle({ default: { limit: 5, ttl: 60000 } })` |
 | `POST /auth/login` | 10 req/min | `@Throttle({ default: { limit: 10, ttl: 60000 } })` |
 | `POST /auth/change-password` | 10 req/min | `@Throttle({ default: { limit: 10, ttl: 60000 } })` |
+| `POST /auth/reset-password` | 10 req/min | `@Throttle({ default: { limit: 10, ttl: 60000 } })` |
 | `POST /:tenant/orders` | 10 req/min | `@Throttle({ default: { limit: 10, ttl: 60000 } })` en `orders.controller.ts:35` |
 
 El resto de las rutas **no** tienen límite propio: responden al `ThrottlerGuard` global con
@@ -1202,13 +1224,13 @@ en inglés (`"File too large"`), mientras que el rechazo por MIME trae el detall
 
 ## Consideraciones Generales
 
-- **Multi-tenant:** Todas las rutas incluyen `:tenant` (slug) en la URL, que el middleware resuelve al `tenantId` correspondiente. **Excepciones:** `GET /`, `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/logout-all`, `POST /auth/change-password` y `GET /auth/me` (autenticación no está scoped a un tenant).
+- **Multi-tenant:** Todas las rutas incluyen `:tenant` (slug) en la URL, que el middleware resuelve al `tenantId` correspondiente. **Excepciones:** `GET /`, `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/logout-all`, `POST /auth/change-password`, `POST /auth/reset-password` y `GET /auth/me` (autenticación no está scoped a un tenant).
 - **Autenticación:** Las rutas marcadas con 🔒 requieren un JWT. El token se puede enviar vía header `Authorization: Bearer <token>` **o** como cookie HttpOnly `access_token` (la estrategia JWT busca en ambas). Se obtiene de `POST /auth/login` o `POST /auth/register` (ambos setean la cookie `access_token`; el token no viene en el body). El guard no valida que el `tenantId` del token coincida con el `:tenant` de la URL: el aislamiento depende del `where tenantId = ...` de cada consulta.
-- **Rate limiting:** global **100000 req/60s**, con límites más estrictos en 4 rutas (incluido `POST /:tenant/orders`, 10 req/min). Todos cuentan por IP (`req.ip`). Ver [Rate limiting](#rate-limiting).
+- **Rate limiting:** global **100000 req/60s**, con límites más estrictos en 5 rutas (incluido `POST /:tenant/orders`, 10 req/min). Todos cuentan por IP (`req.ip`). Ver [Rate limiting](#rate-limiting).
 - **Menú público:** se arma con `GET /:tenant/categories` + `GET /:tenant/products`. No existe `/menu`.
 - **CORS:** `origin` configurable vía `CORS_ORIGIN` (default `*`), `credentials: true`, métodos `GET/POST/PATCH/DELETE`.
 - **Seguridad:** Helmet aplicado globalmente para headers de seguridad HTTP.
 - **Validación:** `ValidationPipe` global con `transform: true`, `whitelist: true`, `forbidNonWhitelisted: true`. Todos los bodies se transforman y validan automáticamente. Los `:id` / `:uuid` usan `ParseUUIDPipe`.
-- **Códigos de respuesta en borrados:** los handlers que retornan `void` responden `200 OK` con cuerpo vacío. Devuelven `204` solo las rutas para ordenar el menú, las de cerrar sesión y la de cambiar la contraseña.
+- **Códigos de respuesta en borrados:** los handlers que retornan `void` responden `200 OK` con cuerpo vacío. Devuelven `204` solo las rutas para ordenar el menú, las de cerrar sesión y las de cambiar la contraseña.
 - **Subida de imágenes:** Productos, logo y banner se suben a Cloudinary (`pedilo/<tenantSlug>/products/` y `pedilo/<tenantSlug>/branding/`). Los endpoints de productos (`POST`, `PATCH`) y tenant (`PATCH`) aceptan `multipart/form-data` con **5 MB por archivo** y MIME restringido a `image/jpeg`/`image/png`/`image/webp` (`413` por tamaño, `400` por MIME). Ver [Límites de subida](#límites-de-subida-de-imágenes).
 - **Soft delete e isActive:** Categorías y productos usan soft delete (`deleted_at`), que TypeORM excluye automáticamente de las consultas de repositorio. Además, `isActive` oculta de forma independiente. El listado público de productos oculta los de categoría oculta/borrada; el listado público de categorías solo muestra las activas.

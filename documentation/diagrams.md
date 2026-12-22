@@ -39,6 +39,16 @@ classDiagram
         +closeTenant()
     }
 
+    class PasswordResetToken {
+        +uuid id
+        +uuid user_id FK
+        +string token_hash UK
+        +timestamp expires_at
+        +timestamp used_at
+        +timestamp created_at
+        +User user
+    }
+
     class User {
         +uuid id
         +uuid tenant_id FK
@@ -203,6 +213,7 @@ classDiagram
 
     %% Relaciones
     User --> "1" Tenant
+    PasswordResetToken --> "1" User
     Category --> "1" Tenant
 
     Product --> "1" Tenant
@@ -354,6 +365,15 @@ erDiagram
         uuid user_id FK
     }
 
+    PasswordResetToken {
+        uuid id PK
+        string token_hash UK
+        timestamp expires_at
+        timestamp used_at
+        timestamp created_at
+        uuid user_id FK
+    }
+
     Customer {
         uuid id PK
         string name
@@ -393,12 +413,13 @@ erDiagram
     Order ||--o{ OrderAdjustment : "adjusted_by"
     Order ||--|{ OrderStatusHistory : "logs"
     User |o--o{ OrderStatusHistory : "changes"
+    User ||--o{ PasswordResetToken : "resets_with"
     Product ||--o{ OrderItem : "ordered_in"
     Customer ||--o{ Order : "places"
     Order ||--o| Delivery : "requires"
 ```
 
-> **Nombres reales de tabla:** `tenants`, `users`, `categories`, `products`, `orders`, `order_items`, `order_adjustments`, `order_status_history`, `customers`, `deliveries`, `regular_schedules`, `availability_exceptions`.
+> **Nombres reales de tabla:** `tenants`, `users`, `password_reset_tokens`, `categories`, `products`, `orders`, `order_items`, `order_adjustments`, `order_status_history`, `customers`, `deliveries`, `regular_schedules`, `availability_exceptions`.
 > **Soft delete:** solo `products` y `categories` tienen `deleted_at`. `users` **no** tiene `deleted_at`.
 > **Enums:** `orders.status` → `OrderStatus`; `orders.payment_method` → `PaymentMethod`; `orders.delivery_type` → `DeliveryType`; `orders.origin` → `OrderOrigin`; `users.role` → `UserRole`.
 > `OrderItem`, `Customer` y `Delivery` **no** tienen `tenant_id`: se aíslan vía `orders.tenant_id`.
@@ -477,6 +498,7 @@ stateDiagram-v2
 | Consultar perfil | `GET /auth/me` devuelve `email`, `tenantSlug`, `tenantName` |
 | Cerrar sesión | `POST /auth/logout` en este dispositivo, `POST /auth/logout-all` en todos |
 | Cambiar contraseña | `POST /auth/change-password`. Cierra las demás sesiones |
+| Elegir una contraseña nueva con un enlace | `POST /auth/reset-password`, sin sesión |
 
 **Pedidos**
 

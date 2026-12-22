@@ -23,8 +23,8 @@ Al resolver un punto, tildarlo acá y anotar cómo quedó.
 ## Antes de publicar (servidor)
 
 - [ ] **[Alta] Recuperar la contraseña olvidada.** Plan aprobado por Tomás el 2026-12-22. El dueño tiene que poder hacerlo solo.
-  - **Etapa 2, el enlace:** tabla `password_reset_tokens` (usuario, hash del código, vencimiento y uso), `POST /auth/reset-password` y la pantalla `/admin/restablecer`. Además, un comando que genera el enlace a mano, por si falla el email.
-  - **Etapa 3, el email:** `POST /auth/forgot-password` y la pantalla `/admin/recuperar`, a la que tiene que llevar "¿Olvidaste la clave?" del login. Se manda con Resend (plan gratis). Hacen falta el dominio, sus registros DNS y la cuenta de Resend. En desarrollo, el enlace se muestra en la consola.
+  - **Etapa 2, el enlace: hecha el 2026-12-22.** `POST /auth/reset-password`, la pantalla `/admin/restablecer` y `npm run password-link -- <email>`, que genera el enlace a mano. Mandarlo solo al número que ya se tiene del dueño, nunca a uno desconocido que lo pida.
+  - **Etapa 3, el email:** falta. `POST /auth/forgot-password` (el enlace ya lo arma `PasswordResetService.createLink()`) y la pantalla `/admin/recuperar`, a la que tiene que llevar "¿Olvidaste la clave?" del login. Se manda con Resend (plan gratis). Hacen falta el dominio, sus registros DNS y la cuenta de Resend. En desarrollo, el enlace se muestra en la consola.
   - **Reglas:** el enlace vence a los 30 minutos, sirve una sola vez y lleva el código después del `#`. Hasta 3 emails por hora por cuenta, además del límite por IP. La respuesta es la misma, y tarda lo mismo, exista o no el email. Al usarlo se aumenta `tokenVersion` y se anulan los demás enlaces. No sirve para usuarios desactivados.
   - El email del dueño tiene que ser correcto: hay que confirmarlo al dar de alta el local.
 - [ ] **[Alta] El puerto de la API no tiene que quedar accesible desde internet**, solo a través de nginx. Entrando directo se puede falsear `X-Forwarded-For` y saltear los límites: 30 intentos de login seguidos sin bloqueo **(probado)**.

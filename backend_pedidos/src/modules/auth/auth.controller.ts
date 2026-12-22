@@ -11,9 +11,11 @@ import {
 import { CookieOptions, Request, Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
+import { PasswordResetService } from './password-reset.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtAuthGuard } from './guards/jwt-auth/jwt-auth.guard';
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
@@ -39,7 +41,10 @@ function setSessionCookie(res: Response, accessToken: string): void {
 
 @Controller()
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly passwordResetService: PasswordResetService,
+  ) {}
 
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('auth/register')
@@ -96,6 +101,14 @@ export class AuthController {
       dto,
     );
     setSessionCookie(res, accessToken);
+  }
+
+  // Público: el código del enlace identifica al usuario.
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(204)
+  @Post('auth/reset-password')
+  async resetPassword(@Body() dto: ResetPasswordDto) {
+    await this.passwordResetService.resetPassword(dto);
   }
 
   @UseGuards(JwtAuthGuard)

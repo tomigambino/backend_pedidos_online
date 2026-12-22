@@ -45,6 +45,7 @@ const TABLES = [
   'categories',
   'availability_exceptions',
   'regular_schedules',
+  'password_reset_tokens',
   'users',
   'tenants',
 ];
