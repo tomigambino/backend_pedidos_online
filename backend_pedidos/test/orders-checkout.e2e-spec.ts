@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import {
@@ -273,6 +274,65 @@ describe('whatsapp-link · código de país', () => {
       expect(String(created.body.message)).toMatch(/código de área/);
     },
   );
+});
+
+describe('CU-01 · topes y productos del pedido', () => {
+  beforeEach(async () => {
+    await resetDb({ isOpen: true });
+  });
+
+  const send = (items: unknown[]) =>
+    request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send({ ...buildOrder(), items });
+
+  it('acepta 50 renglones y rechaza 51', async () => {
+    const line = { productId, quantity: 1 };
+    const ok = await send(Array(50).fill(line)).expect(201);
+    expect(ok.body.items).toHaveLength(50);
+    expect(ok.body.subtotal).toBe(50 * PRODUCT_PRICE);
+
+    const res = await send(Array(51).fill(line)).expect(400);
+    expect(String(res.body.message)).toMatch(/hasta 50 productos/);
+  });
+
+  it('acepta 100 unidades de un producto y rechaza 101', async () => {
+    await send([{ productId, quantity: 100 }]).expect(201);
+
+    const res = await send([{ productId, quantity: 101 }]).expect(400);
+    expect(String(res.body.message)).toMatch(/más de 100 unidades/);
+  });
+
+  it('cada renglón guarda el nombre, el precio y la cantidad de su producto', async () => {
+    const otherId = await seedProduct(app, tenantId, categoryId, 'Otro', 250);
+    const res = await send([
+      { productId: otherId.toUpperCase(), quantity: 3 },
+      { productId, quantity: 2 },
+    ]).expect(201);
+
+    const lines = res.body.items.map(
+      (i: { name: string; price: number; quantity: number }) => [
+        i.name,
+        i.price,
+        i.quantity,
+      ],
+    );
+    expect(lines).toEqual([
+      ['Otro', 250, 3],
+      ['Producto', PRODUCT_PRICE, 2],
+    ]);
+    expect(res.body.subtotal).toBe(2 * PRODUCT_PRICE + 3 * 250);
+  });
+
+  it('si un solo producto no existe, rechaza todo el pedido', async () => {
+    const missing = randomUUID();
+    const res = await send([
+      { productId, quantity: 1 },
+      { productId: missing, quantity: 1 },
+    ]).expect(400);
+
+    expect(res.body.message).toBe(`Producto ${missing} no disponible`);
+  });
 });
 
 describe('teléfono del cliente', () => {

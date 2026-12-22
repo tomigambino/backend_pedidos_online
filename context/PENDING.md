@@ -37,7 +37,7 @@
 
 ## Hallazgos de auditoría de documentación (2026-09)
 - [x] [Alta] orders.service.ts — **Resuelto**: `create()` guarda `total = subtotal + deliveryFee`, igual que lo que muestra el checkout.
-- [x] [Alta] products.service.ts:155-166 — **Resuelto**: `ProductsService.findOneForOrder()` ahora Inner JOINea a `category` con `isActive = true AND deletedAt IS NULL`, la misma regla que el catálogo público (`findAll()`). Un pedido de un producto con categoría oculta o borrada devuelve 400. QA verificada: los tres casos (categoría oculta, categoría borrada, producto de otro tenant) dan 400.
+- [x] [Alta] products.service.ts:155-166 — **Resuelto**: `ProductsService.findForOrder()` (antes `findOneForOrder()`) ahora Inner JOINea a `category` con `isActive = true AND deletedAt IS NULL`, la misma regla que el catálogo público (`findAll()`). Un pedido de un producto con categoría oculta o borrada devuelve 400. QA verificada: los tres casos (categoría oculta, categoría borrada, producto de otro tenant) dan 400.
 - [x] [Alta] orders.controller.ts:35, app.module.ts:29-35 — **Resuelto**: `POST /:tenant/orders`
       ahora tiene `@Throttle({ default: { limit: 10, ttl: 60000 } })` (`ttl` en ms) y cuenta por
       `req.ip`; el límite global de 100k/min se mantiene intencional. QA verificada: 10×201 y el

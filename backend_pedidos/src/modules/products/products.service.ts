@@ -174,17 +174,29 @@ export class ProductsService {
     return this.toResponse(saved);
   }
 
-  async findOneForOrder(id: string, tenantId: string): Promise<Product> {
-    const product = await this.productRepo
+  /**
+   * Productos que se pueden pedir, en el mismo orden que los ids recibidos. Es
+   * una sola consulta para que un pedido con muchos renglones no ocupe el pool.
+   */
+  async findForOrder(ids: string[], tenantId: string): Promise<Product[]> {
+    const products = await this.productRepo
       .createQueryBuilder('p')
       .innerJoin('p.category', 'c', 'c.isActive = true AND c.deletedAt IS NULL')
-      .where('p.id = :id AND p.tenantId = :tenantId AND p.isActive = true', {
-        id,
-        tenantId,
-      })
-      .getOne();
-    if (!product) throw new BadRequestException(`Producto ${id} no disponible`);
-    return product;
+      .where(
+        'p.id IN (:...ids) AND p.tenantId = :tenantId AND p.isActive = true',
+        { ids: [...new Set(ids)], tenantId },
+      )
+      .getMany();
+    const byId = new Map(products.map((product) => [product.id, product]));
+
+    return ids.map((id) => {
+      // Postgres devuelve los uuid en minúsculas, aunque lleguen en mayúsculas.
+      const product = byId.get(id.toLowerCase());
+      if (!product) {
+        throw new BadRequestException(`Producto ${id} no disponible`);
+      }
+      return product;
+    });
   }
 
   // Un producto nuevo, o que cambia de categoría, va al final.

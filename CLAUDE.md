@@ -54,6 +54,7 @@ npm run test:e2e:down   # apaga la base de los e2e y borra sus datos
 - **Número de pedido** (`orderNumber`): correlativo por local, empieza en 100 y se reinicia en cada jornada.
 - Con `tenant.isOpen = false` no se aceptan pedidos. Sin horario elegido, el cliente solo puede pedir dentro del turno.
 - **Demora:** una para retiro y otra para envío. Se puede pedir hasta el cierre menos la demora, y programar hasta el cierre.
+- Un pedido admite hasta 50 renglones y 100 unidades por renglón. Los productos se buscan en una sola consulta (`ProductsService.findForOrder()`).
 - Las lecturas de pedidos están en `OrdersQueryService` y lo que los modifica, en `OrdersService`.
 
 ### Horarios

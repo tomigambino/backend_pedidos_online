@@ -80,20 +80,19 @@ El snapshot se copia desde el producto al crear el `OrderItem`, en `OrdersServic
 
 ```typescript
 // src/modules/orders/orders.service.ts (resumido)
-const items = await Promise.all(
-  dto.items.map(async (itemDto) => {
-    const product = await this.productsService.findOneForOrder(
-      itemDto.productId,
-      tenantId,
-    );
-    const item = new OrderItem();
-    item.productId = product.id;
-    item.name = product.name;   // ← snapshot del nombre
-    item.price = product.price; // ← snapshot del precio
-    item.quantity = itemDto.quantity;
-    return item;
-  }),
+const products = await this.productsService.findForOrder(
+  dto.items.map(({ productId }) => productId),
+  tenantId,
 );
+const items = dto.items.map(({ quantity }, index) => {
+  const product = products[index];
+  const item = new OrderItem();
+  item.productId = product.id;
+  item.name = product.name;   // ← snapshot del nombre
+  item.price = product.price; // ← snapshot del precio
+  item.quantity = quantity;
+  return item;
+});
 
 return this.dataSource.transaction(async (manager) => {
   // Customer también es snapshot. Delivery: ver sección 3-bis.
@@ -111,21 +110,21 @@ return this.dataSource.transaction(async (manager) => {
 
 ### Validación real de productos
 
-La validación no está en `OrdersService` sino en `ProductsService.findOneForOrder()`, que es la única fuente de verdad:
+La validación no está en `OrdersService` sino en `ProductsService.findForOrder()`, que es la única fuente de verdad. Es **una sola consulta para todos los renglones**: no volver a consultar producto por producto, porque un pedido grande frena a todos los locales.
 
 ```typescript
 // src/modules/products/products.service.ts
-async findOneForOrder(id: string, tenantId: string): Promise<Product> {
-  const product = await this.productRepo
+async findForOrder(ids: string[], tenantId: string): Promise<Product[]> {
+  const products = await this.productRepo
     .createQueryBuilder('p')
     .innerJoin('p.category', 'c', 'c.isActive = true AND c.deletedAt IS NULL')
-    .where('p.id = :id AND p.tenantId = :tenantId AND p.isActive = true', {
-      id,
-      tenantId,
-    })
-    .getOne();
-  if (!product) throw new BadRequestException(`Producto ${id} no disponible`);
-  return product;
+    .where(
+      'p.id IN (:...ids) AND p.tenantId = :tenantId AND p.isActive = true',
+      { ids: [...new Set(ids)], tenantId },
+    )
+    .getMany();
+  // Devuelve un producto por id, en el mismo orden. Si falta uno, lanza
+  // BadRequestException(`Producto ${id} no disponible`).
 }
 ```
 
@@ -222,7 +221,7 @@ relations: { items: { product: true } }, // ❌ carga el producto en vivo
 - [ ] ¿La entidad `OrderItem` tiene `name` y `price` como columnas propias (no `@Computed`)?
 - [ ] ¿`OrderItem` no tiene `tenantId` y se aísla vía `order.tenantId`?
 - [ ] ¿El servicio copia `product.name` y `product.price` al crear cada item?
-- [ ] ¿La validación del producto delega en `ProductsService.findOneForOrder()` (filtra `tenantId` + `isActive` del producto + `isActive`/`deletedAt` de su categoría)?
+- [ ] ¿La validación del producto delega en `ProductsService.findForOrder()` (filtra `tenantId` + `isActive` del producto + `isActive`/`deletedAt` de su categoría)?
 - [ ] ¿El `total` se calcula en el servidor desde el snapshot (`sum(price * quantity)`) y suma el `deliveryFee`?
 - [ ] ¿Los endpoints que muestran pedidos usan `items.name` e `items.price`, no `items.product.name`?
 - [ ] ¿`Delivery.deliveryFee` se copia del tenant al crear el pedido, y solo con `deliveryType = ENVIO_DOMICILIO`?
@@ -263,7 +262,7 @@ Aunque el soft delete garantiza que el producto nunca se elimine físicamente en
 
 ### Validación de disponibilidad al crear el pedido (CU-01)
 
-Al registrar un pedido (CU-01), la verificación ocurre en `ProductsService.findOneForOrder()` **antes de copiar el snapshot**, en la misma query:
+Al registrar un pedido (CU-01), la verificación ocurre en `ProductsService.findForOrder()` **antes de copiar el snapshot**, en la misma query:
 1. El producto existe en la BD (`deletedAt IS NULL` — automático por TypeORM).
 2. El producto pertenece al tenant (`tenantId` coincide).
 3. El producto está activo (`isActive: true` — no oculto por falta de stock).

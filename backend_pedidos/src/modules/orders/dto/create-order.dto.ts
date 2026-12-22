@@ -11,6 +11,7 @@ import {
   MaxLength,
   ValidateIf,
   ValidateNested,
+  ArrayMaxSize,
   ArrayMinSize,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -19,9 +20,14 @@ import { DeliveryType } from '../../../common/enums/delivery-type.enum';
 import { CreateOrderItemDto } from './create-order-item.dto';
 import { CreateCustomerDto } from './create-customer.dto';
 
+export const MAX_ORDER_ITEMS = 50;
+
 export class CreateOrderDto {
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_ORDER_ITEMS, {
+    message: `Un pedido puede tener hasta ${MAX_ORDER_ITEMS} productos distintos`,
+  })
   @ValidateNested({ each: true })
   @Type(() => CreateOrderItemDto)
   items: CreateOrderItemDto[];

@@ -438,9 +438,9 @@ Crea un pedido. **No requiere JWT.**
 
 | Campo | Tipo | Requerido | Validación |
 |-------|------|-----------|------------|
-| `items` | array | sí (min 1) | |
+| `items` | array | sí (min 1) | hasta 50 renglones |
 | `items[].productId` | string (UUID) | sí | producto visible del tenant: activo, no borrado y con su categoría activa y no borrada |
-| `items[].quantity` | integer (≥1) | sí | |
+| `items[].quantity` | integer (1 a 100) | sí | |
 | `customer.name` | string | sí | ≤120, solo letras, espacios y apóstrofes (`/^[a-zA-ZÀ-ÿñÑ\s']{2,}$/`) |
 | `customer.phone` | string | sí | 6–20 chars, solo números, espacios, `+`, `-`, `()`. Tiene que incluir el código de área |
 | `customer.address` | string | no | ≤200 |
@@ -478,8 +478,8 @@ Crea un pedido. **No requiere JWT.**
   - `El horario deseado debe estar entre <openingTime> y <closingTime>` — fuera del turno objetivo.
 - El `subtotal` se calcula **server-side** como `Σ (price × quantity)` usando el precio actual de cada
   producto (snapshot en `order_items`). `total = subtotal + deliveryFee + adjustments`.
-- Cada `productId` se valida en `ProductsService.findOneForOrder()` con **el mismo filtro de visibilidad
-  que el catálogo público** (`GET /:tenant/products`, INNER JOIN a `categories`): debe pertenecer al tenant,
+- Todos los `productId` se validan en una sola consulta, en `ProductsService.findForOrder()`, con **el mismo filtro de visibilidad
+  que el catálogo público** (`GET /:tenant/products`, INNER JOIN a `categories`): cada producto debe pertenecer al tenant,
   estar `isActive = true`, no estar soft-deleted, y su categoría debe estar `is_active = true` y sin
   `deleted_at`.
 - **No se puede pedir nada que no esté en el menú público.** Si un producto está inactivo, borrado, es de

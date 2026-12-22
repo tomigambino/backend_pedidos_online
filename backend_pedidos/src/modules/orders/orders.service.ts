@@ -99,21 +99,19 @@ export class OrdersService {
     // transacción: adentro se espera el bloqueo del local, y pedir una segunda
     // conexión mientras tanto podría agotar el pool con pedidos simultáneos.
     // Snapshot de productos
-    const items = await Promise.all(
-      dto.items.map(async (itemDto) => {
-        // Delega a ProductsService — centraliza lógica y resuelve el isActive
-        const product = await this.productsService.findOneForOrder(
-          itemDto.productId,
-          tenantId,
-        );
-        const item = new OrderItem();
-        item.productId = product.id;
-        item.name = product.name;
-        item.price = product.price;
-        item.quantity = itemDto.quantity;
-        return item;
-      }),
+    const products = await this.productsService.findForOrder(
+      dto.items.map(({ productId }) => productId),
+      tenantId,
     );
+    const items = dto.items.map(({ quantity }, index) => {
+      const product = products[index];
+      const item = new OrderItem();
+      item.productId = product.id;
+      item.name = product.name;
+      item.price = product.price;
+      item.quantity = quantity;
+      return item;
+    });
 
     // La jornada y createdAt salen del mismo instante, así el número y las
     // estadísticas ubican al pedido en la misma jornada.
