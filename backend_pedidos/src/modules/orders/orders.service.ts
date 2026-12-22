@@ -53,8 +53,6 @@ export class OrdersService {
     private readonly orderRepo: Repository<Order>,
     @InjectRepository(Tenant)
     private readonly tenantRepo: Repository<Tenant>,
-    @InjectRepository(Customer)
-    private readonly customerRepo: Repository<Customer>,
     private readonly productsService: ProductsService,
     private readonly sseService: OrdersSseService,
     private readonly dataSource: DataSource,
@@ -415,26 +413,6 @@ export class OrdersService {
     return this.configService
       .get<string>('APP_URL', DEFAULT_APP_URL)
       .replace(/\/+$/, '');
-  }
-
-  async updateCustomerPhone(
-    trackingUuid: string,
-    tenantId: string,
-    phone: string,
-  ): Promise<{ phone: string }> {
-    const order = await this.orderRepo.findOne({
-      where: { trackingUuid, tenantId },
-    });
-    if (!order) throw new NotFoundException('Pedido no encontrado');
-
-    const customer = await this.customerRepo.findOne({
-      where: { id: order.customerId },
-    });
-    if (!customer) throw new NotFoundException('Cliente no encontrado');
-
-    customer.phone = phone;
-    await this.customerRepo.save(customer);
-    return { phone };
   }
 
   private async findOneOrFail(

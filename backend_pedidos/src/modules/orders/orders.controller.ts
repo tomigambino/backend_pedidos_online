@@ -23,7 +23,6 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { UpdateOrderPaymentDto } from './dto/update-order-payment.dto';
-import { UpdateCustomerPhoneDto } from './dto/update-customer-phone.dto';
 import { UpdateEstimatedTimeDto } from './dto/update-estimated-time.dto';
 import { buildTrackingStream } from './utils/tracking-stream.util';
 
@@ -130,16 +129,6 @@ export class OrdersController {
     @TenantId() tenantId: string,
   ) {
     return this.ordersService.getWhatsAppLink(id, tenantId);
-  }
-
-  @Throttle({ default: { limit: 3, ttl: 60000 } })
-  @Patch(':uuid/customer/phone')
-  updatePhone(
-    @Param('uuid', ParseUUIDPipe) uuid: string,
-    @TenantId() tenantId: string,
-    @Body() dto: UpdateCustomerPhoneDto,
-  ) {
-    return this.ordersService.updateCustomerPhone(uuid, tenantId, dto.phone);
   }
 
   // Público — sin JwtAuthGuard

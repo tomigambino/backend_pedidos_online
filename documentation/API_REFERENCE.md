@@ -657,26 +657,6 @@ Genera un enlace de WhatsApp con el resumen del pedido para notificar al cliente
 
 ---
 
-### `PATCH /:tenant/orders/:uuid/customer/phone` 🔓
-
-Actualiza el teléfono del cliente asociado a un pedido (público, por trackingUuid).  
-Rate limit: **3 req/min**
-
-> El `phone` tiene las mismas reglas que al crear el pedido, incluido el código de área.
-> Como el endpoint es público, cualquiera con el `trackingUuid` puede modificar el teléfono.
-
-**Body:**
-```json
-{ "phone": "1155555678" }
-```
-
-**Respuesta:**
-```json
-{ "phone": "1155555678" }
-```
-
----
-
 ### `SSE /:tenant/orders/:uuid/status-stream` 🔓
 
 Server-Sent Events para seguir cambios de estado en tiempo real.  
@@ -1148,7 +1128,6 @@ Algunas rutas la sobreescriben con `@Throttle`, que es más restrictivo:
 | `POST /auth/register` | 5 req/min | `@Throttle({ default: { limit: 5, ttl: 60000 } })` |
 | `POST /auth/login` | 10 req/min | `@Throttle({ default: { limit: 10, ttl: 60000 } })` |
 | `POST /:tenant/orders` | 10 req/min | `@Throttle({ default: { limit: 10, ttl: 60000 } })` en `orders.controller.ts:35` |
-| `PATCH /:tenant/orders/:uuid/customer/phone` | 3 req/min | `@Throttle({ default: { limit: 3, ttl: 60000 } })` |
 
 El resto de las rutas **no** tienen límite propio: responden al `ThrottlerGuard` global con
 `limit: 100000`.
@@ -1201,7 +1180,7 @@ en inglés (`"File too large"`), mientras que el rechazo por MIME trae el detall
 
 - **Multi-tenant:** Todas las rutas incluyen `:tenant` (slug) en la URL, que el middleware resuelve al `tenantId` correspondiente. **Excepciones:** `GET /`, `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/logout-all` y `GET /auth/me` (autenticación no está scoped a un tenant).
 - **Autenticación:** Las rutas marcadas con 🔒 requieren un JWT. El token se puede enviar vía header `Authorization: Bearer <token>` **o** como cookie HttpOnly `access_token` (la estrategia JWT busca en ambas). Se obtiene de `POST /auth/login` o `POST /auth/register` (ambos setean la cookie `access_token`; el token no viene en el body). El guard no valida que el `tenantId` del token coincida con el `:tenant` de la URL: el aislamiento depende del `where tenantId = ...` de cada consulta.
-- **Rate limiting:** global **100000 req/60s**, con límites más estrictos en 4 rutas (incluido `POST /:tenant/orders`, 10 req/min). Todos cuentan por IP (`req.ip`). Ver [Rate limiting](#rate-limiting).
+- **Rate limiting:** global **100000 req/60s**, con límites más estrictos en 3 rutas (incluido `POST /:tenant/orders`, 10 req/min). Todos cuentan por IP (`req.ip`). Ver [Rate limiting](#rate-limiting).
 - **Menú público:** se arma con `GET /:tenant/categories` + `GET /:tenant/products`. No existe `/menu`.
 - **CORS:** `origin` configurable vía `CORS_ORIGIN` (default `*`), `credentials: true`, métodos `GET/POST/PATCH/DELETE`.
 - **Seguridad:** Helmet aplicado globalmente para headers de seguridad HTTP.

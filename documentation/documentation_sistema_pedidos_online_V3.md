@@ -357,9 +357,7 @@ Esta página muestra en tiempo real el estado actual del pedido. El cliente pued
 
 El sistema no utiliza la WhatsApp Business API. En su lugar, cuando el dueño actualiza el estado de un pedido desde el panel de administración, el sistema genera un botón "Notificar al cliente" que abre WhatsApp con un mensaje pre-armado informando el nuevo estado, dirigido al número que el cliente proporcionó en el checkout. El dueño lo envía con un tap.
 
-**Combinando ambos mecanismos:** El link de seguimiento le permite consultar el estado en cualquier momento por su cuenta, y las notificaciones por WhatsApp le traen las actualizaciones de forma proactiva sin que tenga que hacer nada. Si el cliente no proporcionó su número en el checkout, puede agregarlo en cualquier momento desde la página de seguimiento (CU-07), aunque el link de seguimiento garantiza que igual pueda hacer el seguimiento de su pedido.
-
-> **Implementación actual:** el backend expone `PATCH /:tenant/orders/:uuid/customer/phone` para actualizar el teléfono del cliente asociado al pedido, pero **no hay ninguna UI en el frontend que lo invoque**. No existe el botón "Recibir actualizaciones por WhatsApp" ni en una pantalla de confirmación (que no existe) ni en la página de seguimiento. Ver [PENDING.md](../context/PENDING.md).
+**Combinando ambos mecanismos:** El link de seguimiento le permite consultar el estado en cualquier momento por su cuenta, y las notificaciones por WhatsApp le traen las actualizaciones de forma proactiva sin que tenga que hacer nada. El teléfono es obligatorio en el checkout.
 
 ---
 
@@ -564,7 +562,6 @@ IP (`req.ip`) en una ventana de 60 s:
 | `POST /auth/register` | 5 / 60 s |
 | `POST /auth/login` | 10 / 60 s |
 | `POST /:tenant/orders` (crear pedido) | 10 / 60 s |
-| `PATCH /:tenant/orders/:uuid/customer/phone` | 3 / 60 s |
 
 > **Requisito de despliegue:** el contador depende de `X-Forwarded-For`. En producción nginx debe
 > enviar `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` porque la app usa
@@ -655,19 +652,6 @@ IP (`req.ip`) en una ventana de 60 s:
 
 > La notificación es un link pre-armado que el dueño envía con un tap. **No hay verificación de pago asociada.**
 
-### CU-07: Seguir pedido por WhatsApp
-
-> **⚠️ NO IMPLEMENTADO en el frontend.** El backend expone `PATCH /:tenant/orders/:uuid/customer/phone` (límite 3/min) que actualiza el teléfono del cliente del pedido, pero **no hay ninguna UI en el frontend que lo invoque**: no existe el botón "Recibir actualizaciones por WhatsApp".
-
-Flujo diseñado:
-
-1. El cliente entra a la página de seguimiento de su pedido
-2. Se le ofrece la opción de ingresar su número de WhatsApp
-3. El sistema actualiza el teléfono en `customers` (snapshot del pedido)
-4. El dueño puede notificarle normalmente por WhatsApp
-
-> Como el teléfono es **obligatorio en el checkout**, el caso solo tendría sentido para pedidos realizados antes de este requisito o para corregir un número mal cargado.
-
 ### CU-08: Consultar estado
 
 1. El cliente accede al link de seguimiento de su pedido `tuapp.com/donpepe/pedido/[uuid]`
@@ -746,7 +730,6 @@ availability_exceptions  → cierres/aperturas excepcionales
 - **`products.image_url`** guarda la URL de Cloudinary.
 - El nombre real de la tabla de envíos es **`deliveries`** (no `delivery`).
 - **`order_items`, `customers` y `deliveries` NO tienen `tenant_id`.** Son entidades internas del agregado `Order` y se aíslan a través de `orders.tenant_id`.
-- `Customer.updatePhone()` es la operación que permite actualizar el teléfono del snapshot del cliente.
 - **Soft delete:** solo `products` y `categories` tienen `deleted_at`. `users` **no** tiene `deleted_at`.
 - **Enums:** `orders.status` → `OrderStatus`; `orders.payment_method` → `PaymentMethod`; `orders.delivery_type` → `DeliveryType`; `users.role` → `UserRole`.
 - Los importes (`price`, `total`, `delivery_fee`, `delivery_cost`) son `decimal(10,2)`.
@@ -769,7 +752,7 @@ availability_exceptions  → cierres/aperturas excepcionales
 | **Product** | id (UUID), tenant_id, category_id, name, description, price, image_url, is_active, deleted_at | createProduct(), updateProduct(), deleteProduct(), activateProduct(), hideProduct(), removeImage() |
 | **Order** | id (UUID), tenant_id, customer_id, delivery_id, status, tracking_uuid, cancellation_reason, origin, subtotal, total, payment_method, paid_at, cash_amount, delivery_type, notes, desired_delivery_time, estimated_ready_at, order_number, jornada_date | createOrder(), confirmOrder(), readyOrder(), deliverOrder(), markAsNotPickedUp(), cancelOrder() |
 | **OrderItem** | id (UUID), order_id, product_id, name, quantity, price | — |
-| **Customer** | id (UUID), name, phone, address | updatePhone() |
+| **Customer** | id (UUID), name, phone, address | — |
 | **Delivery** | id (UUID), address, notes, delivery_fee | — |
 | **RegularSchedule** | id (UUID), tenant_id, day_of_week, opening_time, closing_time | — |
 | **AvailabilityException** | id (UUID), tenant_id, date, is_open, opening_time, closing_time, reason | — |

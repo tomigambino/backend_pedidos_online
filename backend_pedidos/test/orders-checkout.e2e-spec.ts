@@ -271,17 +271,23 @@ describe('whatsapp-link · código de país', () => {
         .send({ ...buildOrder(), customer: { name: 'Cliente', phone } })
         .expect(400);
       expect(String(created.body.message)).toMatch(/código de área/);
-
-      const order = await request(app.getHttpServer())
-        .post(`/${SLUG}/orders`)
-        .send(buildOrder())
-        .expect(201);
-      await request(app.getHttpServer())
-        .patch(`/${SLUG}/orders/${order.body.trackingUuid}/customer/phone`)
-        .send({ phone })
-        .expect(400);
     },
   );
+});
+
+describe('teléfono del cliente', () => {
+  it('no se puede cambiar con el enlace de seguimiento', async () => {
+    await resetDb({ isOpen: true });
+    const order = await request(app.getHttpServer())
+      .post(`/${SLUG}/orders`)
+      .send(buildOrder())
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/${SLUG}/orders/${order.body.trackingUuid}/customer/phone`)
+      .send({ phone: '1199998888' })
+      .expect(404);
+  });
 });
 
 describe('CU-01 · tarjeta débito no aplica a envío', () => {
