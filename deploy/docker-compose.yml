@@ -1,0 +1,115 @@
+# Sistema completo en un servidor: un solo dominio, con la API en /api.
+# Solo nginx publica un puerto. Instrucciones en README.md.
+name: pedilo
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '5'
+
+services:
+  nginx:
+    <<: *common
+    image: nginx:1.29-alpine
+    ports:
+      - '${HTTP_BIND:-80}:80'
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    mem_limit: 256m
+    healthcheck:
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1/api/']
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+  frontend:
+    <<: *common
+    image: pedilo-frontend
+    build:
+      context: ${FRONTEND_DIR:-../../frontend_pedidos_online/frontend_pedidos}
+      args:
+        NEXT_PUBLIC_API_URL: /api
+        NEXT_PUBLIC_APP_URL: ${APP_URL:?Falta APP_URL}
+    environment:
+      # El servidor de Next le habla a la API por la red interna, sin pasar por nginx.
+      API_INTERNAL_URL: http://backend:3000
+    mem_limit: 1536m
+    healthcheck:
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1:3000/admin/login']
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+
+  backend:
+    <<: *common
+    image: pedilo-backend
+    build:
+      context: ../backend_pedidos
+    environment:
+      NODE_ENV: production
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: ${DB_USERNAME:?Falta DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?Falta DB_PASSWORD}
+      DB_NAME: ${DB_NAME:?Falta DB_NAME}
+      JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET}
+      APP_URL: ${APP_URL:?Falta APP_URL}
+      CORS_ORIGIN: ${APP_URL:?Falta APP_URL}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 1536m
+    healthcheck:
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1:3000/']
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+
+  postgres:
+    <<: *common
+    image: postgres:17
+    # Valores para un servidor de 8 GB que comparte la memoria con el resto.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - log_min_duration_statement=500
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:?Falta DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Falta DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME:?Falta DB_NAME}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    shm_size: 256m
+    mem_limit: 3g
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  pgdata:
