@@ -76,7 +76,7 @@
 - [x] [Media] El menú público y el panel mostraban hasta 100 productos — **Resuelto** en el frontend: `fetchAllPages` trae todas las páginas.
 - [x] [Baja] La tarjeta del pedido en el panel no mostraba la dirección ni el teléfono — **Resuelto**.
 - [x] [Media] Frontend: abrir un local o un pedido que no existe daba error 500 — **Resuelto**: responden 404 con una página que lo explica (`lib/api/or-not-found.ts`).
-- [ ] [Media] Frontend: la portada (`/`) todavía es la plantilla de Next, en inglés ("To get started, edit the page.tsx file"). Definir qué mostrar antes de publicar.
+- [x] [Media] Frontend: la portada (`/`) era la plantilla de Next — **Resuelto**.
 - [ ] [Baja] Frontend: los tamaños de los íconos (`text-xl`, `text-5xl`…) no se aplican y salen todos de 24 px, porque los estilos de Google le ganan a los de Tailwind. Con `!` (`text-6xl!`) sí se aplican. Corregirlo cambia el aspecto de muchas pantallas: revisarlas.
 - [ ] [Baja] El frontend arma las páginas en un solo hilo y es lo primero que se satura (ver `backend_pedidos/perf-testing/README.md`). Para más adelante, con bastantes clientes: guardar unos 10 segundos el inicio y el menú en nginx (un cambio de precio o el cierre del local tardaría eso en verse) y, si no alcanza, correr dos copias.
 - [x] [Media] Frontend: la tipografía de íconos pesaba 1,1 MB — **Resuelto**: se piden solo los 82 usados (`lib/icons.ts`, 30 KB) y una prueba avisa si falta uno.
