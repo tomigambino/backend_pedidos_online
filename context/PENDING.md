@@ -77,7 +77,7 @@
 - [x] [Baja] La tarjeta del pedido en el panel no mostraba la dirección ni el teléfono — **Resuelto**.
 - [ ] [Media] Frontend: abrir un local que no existe (`/cualquier-cosa`) da error 500 en vez de una página 404.
 - [ ] [Baja] El frontend arma las páginas en un solo hilo y es lo primero que se satura (ver `backend_pedidos/perf-testing/README.md`). Para más adelante, con bastantes clientes: guardar unos 10 segundos el inicio y el menú en nginx (un cambio de precio o el cierre del local tardaría eso en verse) y, si no alcanza, correr dos copias.
-- [ ] [Media] Frontend: la tipografía de íconos pesa 1,1 MB, cerca del 80 % de lo que baja un cliente al abrir el menú sin fotos. **Tomás decidió dejarlo para más adelante.** Arreglo: en `app/layout.tsx`, pedir solo los íconos usados (`icon_names` de Google Fonts, conservando el eje `FILL`), incluidos los que cambian según el estado, y una prueba que falle si se usa uno fuera de la lista (se vería su nombre escrito). No cambia el aspecto.
+- [x] [Media] Frontend: la tipografía de íconos pesaba 1,1 MB — **Resuelto**: se piden solo los 82 usados (`lib/icons.ts`, 30 KB) y una prueba avisa si falta uno.
 - [ ] [Baja] Frontend: medir la carga con las fotos de un menú real. Next las achica en el servidor; Cloudinary puede entregarlas ya achicadas.
 - [ ] [Baja] `order_adjustments` y `order_status_history` se guardan, pero ninguna pantalla los usa todavía.
 - [ ] [Baja] `npm audit` del backend: quedan 2 avisos moderados que dependen de pasar a TypeORM 1.
